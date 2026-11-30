@@ -1,0 +1,8 @@
+{
+  "name": "@railguard/api-contracts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared API contracts, OpenAPI definitions, and TypeScript interfaces for RailGuard",
+  "main": "index.ts",
+  "types": "index.ts"
+}

@@ -1,0 +1,19 @@
+{
+  "name": "railguard-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RailGuard - AI-powered railway journey intelligence and passenger assistance ecosystem",
+  "workspaces": [
+    "apps/web",
+    "packages/*"
+  ],
+  "scripts": {
+    "web:dev": "npm --workspace=apps/web run dev",
+    "web:build": "npm --workspace=apps/web run build",
+    "web:test": "npm --workspace=apps/web run test",
+    "test": "npm --workspace=apps/web run test"
+  },
+  "devDependencies": {
+    "prettier": "^3.5.0"
+  }
+}

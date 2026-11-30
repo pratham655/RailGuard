@@ -1,0 +1,194 @@
+import logging
+from typing import Dict, List, Optional
+
+from app.providers.base import BaseRailwayProvider
+from app.schemas.provenance import DataFreshness, DataProvenance, EnvironmentClassification
+from app.schemas.station import Station
+from app.schemas.train import StationHalt, Train, TrainRoute
+
+logger = logging.getLogger(__name__)
+
+
+class SandboxRailwayProvider(BaseRailwayProvider):
+    """Deterministic railway data provider for development and testing.
+
+    Every response explicitly identifies itself as sandbox provenance to ensure zero
+    confusion with authorized production feeds.
+    """
+
+    def __init__(self):
+        self._stations: Dict[str, Station] = {}
+        self._trains: Dict[str, Train] = {}
+        self._routes: Dict[str, TrainRoute] = {}
+        self._init_sandbox_catalog()
+
+    @property
+    def provider_id(self) -> str:
+        return "sandbox_railway_adapter"
+
+    def _provenance(self) -> DataProvenance:
+        return DataProvenance(
+            provider_id=self.provider_id,
+            freshness=DataFreshness.SANDBOX,
+            is_stale=False,
+            quality_score=1.0,
+            environment=EnvironmentClassification.SANDBOX,
+        )
+
+    def _init_sandbox_catalog(self) -> None:
+        """Seed rich, realistic Indian Railways stations, trains, and route halts."""
+        prov = self._provenance()
+
+        # 1. Stations
+        station_data = [
+            ("MMCT", "Mumbai Central", "Mumbai", "Maharashtra", 18.9696, 72.8194, 6, ["WiFi", "Lounge", "Cloak Room", "Wheelchair"]),
+            ("BVI", "Borivali", "Mumbai", "Maharashtra", 19.2291, 72.8572, 8, ["WiFi", "Escalator", "Food Court"]),
+            ("ST", "Surat", "Surat", "Gujarat", 21.2049, 72.8411, 4, ["WiFi", "Waiting Room", "Wheelchair"]),
+            ("BRC", "Vadodara Junction", "Vadodara", "Gujarat", 22.3107, 73.1812, 7, ["WiFi", "Lounge", "Retiring Room", "ATM"]),
+            ("RTM", "Ratlam Junction", "Ratlam", "Madhya Pradesh", 23.3427, 75.0482, 7, ["WiFi", "Refreshment Room"]),
+            ("KOTA", "Kota Junction", "Kota", "Rajasthan", 25.2201, 75.8711, 5, ["WiFi", "Dormitory", "Wheelchair"]),
+            ("NDLS", "New Delhi", "New Delhi", "Delhi", 28.6429, 77.2195, 16, ["WiFi", "Executive Lounge", "Metro Interconnect", "Wheelchair"]),
+            ("HWH", "Howrah Junction", "Kolkata", "West Bengal", 22.5839, 88.3426, 23, ["WiFi", "Food Court", "Prepaid Taxi", "Lounge"]),
+            ("SBC", "KSR Bengaluru City", "Bengaluru", "Karnataka", 12.9784, 77.5684, 10, ["WiFi", "Lounge", "Metro", "Wheelchair"]),
+            ("MAS", "Puratchi Thalaivar Dr. M.G.R. Chennai Central", "Chennai", "Tamil Nadu", 13.0827, 80.2755, 12, ["WiFi", "Lounge", "Cloak Room"]),
+            ("LKO", "Lucknow Charbagh", "Lucknow", "Uttar Pradesh", 26.8322, 80.9221, 9, ["WiFi", "Waiting Hall", "Food Plaza"]),
+        ]
+
+        for code, name, city, state, lat, lon, platforms, facs in station_data:
+            self._stations[code] = Station(
+                code=code,
+                name=name,
+                city=city,
+                state=state,
+                latitude=lat,
+                longitude=lon,
+                platforms_count=platforms,
+                facilities=facs,
+                provenance=prov,
+            )
+
+        # 2. Trains
+        self._trains["12951"] = Train(
+            train_number="12951",
+            train_name="Mumbai Tejas Rajdhani Express",
+            train_type="Rajdhani",
+            origin_station_code="MMCT",
+            destination_station_code="NDLS",
+            operating_days=["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+            classes=["1A", "2A", "3A"],
+            total_distance_km=1386.0,
+            provenance=prov,
+        )
+
+        self._trains["12004"] = Train(
+            train_number="12004",
+            train_name="Lucknow Shatabdi Express",
+            train_type="Shatabdi",
+            origin_station_code="NDLS",
+            destination_station_code="LKO",
+            operating_days=["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+            classes=["CC", "EC"],
+            total_distance_km=513.0,
+            provenance=prov,
+        )
+
+        self._trains["22691"] = Train(
+            train_number="22691",
+            train_name="Bengaluru Rajdhani Express",
+            train_type="Rajdhani",
+            origin_station_code="SBC",
+            destination_station_code="NDLS",
+            operating_days=["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+            classes=["1A", "2A", "3A"],
+            total_distance_km=2365.0,
+            provenance=prov,
+        )
+
+        # 3. Train Routes
+        halts_12951 = [
+            StationHalt(station_code="MMCT", station_name="Mumbai Central", platform="1", scheduled_arrival=None, scheduled_departure="17:00", halt_minutes=0, distance_from_origin_km=0.0, day_count=1),
+            StationHalt(station_code="BVI", station_name="Borivali", platform="6", scheduled_arrival="17:22", scheduled_departure="17:24", halt_minutes=2, distance_from_origin_km=30.0, day_count=1),
+            StationHalt(station_code="ST", station_name="Surat", platform="1", scheduled_arrival="19:43", scheduled_departure="19:48", halt_minutes=5, distance_from_origin_km=263.0, day_count=1),
+            StationHalt(station_code="BRC", station_name="Vadodara Junction", platform="2", scheduled_arrival="21:06", scheduled_departure="21:16", halt_minutes=10, distance_from_origin_km=392.0, day_count=1),
+            StationHalt(station_code="RTM", station_name="Ratlam Junction", platform="4", scheduled_arrival="00:25", scheduled_departure="00:28", halt_minutes=3, distance_from_origin_km=653.0, day_count=2),
+            StationHalt(station_code="KOTA", station_name="Kota Junction", platform="1", scheduled_arrival="03:15", scheduled_departure="03:20", halt_minutes=5, distance_from_origin_km=920.0, day_count=2),
+            StationHalt(station_code="NDLS", station_name="New Delhi", platform="2", scheduled_arrival="08:32", scheduled_departure=None, halt_minutes=0, distance_from_origin_km=1386.0, day_count=2),
+        ]
+        self._routes["12951"] = TrainRoute(
+            train_number="12951",
+            train_name="Mumbai Tejas Rajdhani Express",
+            origin_station_code="MMCT",
+            destination_station_code="NDLS",
+            halts=halts_12951,
+            total_halts=len(halts_12951),
+            provenance=prov,
+        )
+
+    async def search_stations(self, query: str) -> List[Station]:
+        q = query.strip().upper()
+        results: List[Station] = []
+        for station in self._stations.values():
+            if (
+                q in station.code.upper()
+                or q in station.name.upper()
+                or q in station.city.upper()
+                or q in station.state.upper()
+            ):
+                results.append(station)
+        return results
+
+    async def get_station_by_code(self, station_code: str) -> Optional[Station]:
+        return self._stations.get(station_code.strip().upper())
+
+    async def search_trains(self, query: str) -> List[Train]:
+        q = query.strip().upper()
+        results: List[Train] = []
+        for train in self._trains.values():
+            if (
+                q in train.train_number
+                or q in train.train_name.upper()
+                or q in train.origin_station_code
+                or q in train.destination_station_code
+            ):
+                results.append(train)
+        return results
+
+    async def get_train_by_number(self, train_number: str) -> Optional[Train]:
+        return self._trains.get(train_number.strip())
+
+    async def get_train_route(self, train_number: str) -> Optional[TrainRoute]:
+        return self._routes.get(train_number.strip())
+
+    async def get_live_train_status(self, train_number: str, journey_date: str) -> Optional[dict]:
+        train = self._trains.get(train_number.strip())
+        if not train:
+            return None
+
+        # Return realistic dynamic running status based on train
+        delay = 8 if train_number == "12951" else 15 if train_number == "22691" else 0
+        status_payload = {
+            "train_number": train.train_number,
+            "train_name": train.train_name,
+            "journey_date": journey_date,
+            "current_status": "RUNNING",
+            "last_reported_station_code": "ST",
+            "last_reported_station_name": "Surat",
+            "last_reported_time": "19:48",
+            "next_station_code": "BRC",
+            "next_station_name": "Vadodara Junction",
+            "next_station_distance_km": 42.0,
+            "next_station_eta": "21:14",
+            "destination_eta": "08:40 (Tomorrow)",
+            "current_delay_minutes": delay,
+            "route_progress_percentage": 28.5,
+            "speed_kmh": 112.0,
+            "is_cancelled": False,
+            "is_diverted": False,
+            "reported_latitude": 21.6521,
+            "reported_longitude": 73.0124,
+            "provenance": self._provenance().model_dump(),
+        }
+        return status_payload
+
+    async def check_health(self) -> bool:
+        return True

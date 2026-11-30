@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">RailGuard</string>
+    <string name="dashboard">ಡ್ಯಾಶ್‌ಬೋರ್ಡ್</string>
+    <string name="travel">ಪ್ರಯಾಣ</string>
+    <string name="journey_guardian">ಜರ್ನಿ ಗಾರ್ಡಿಯನ್</string>
+    <string name="coach_explorer">ಕೋಚ್ ಎಕ್ಸ್‌ಪ್ಲೋರರ್</string>
+    <string name="family_connect">ಫ್ಯಾಮಿಲಿ ಕನೆಕ್ಟ್</string>
+    <string name="emergency_safety">ತುರ್ತು ಮತ್ತು ಸುರಕ್ಷತೆ</string>
+    <string name="settings">ಸೆಟ್ಟಿಂಗ್ಸ್</string>
+    <string name="search_trains">ರೈಲು ಹುಡುಕಿ</string>
+    <string name="live_tracking">ಲೈವ್ ಟ್ರ್ಯಾಕಿಂಗ್</string>
+    <string name="station_assistant">ನಿಲ್ದಾಣ ಸಹಾಯಕ</string>
+    <string name="ai_assistant">ಎಐ ಸಹಾಯಕ</string>
+    <string name="voice_assistant">ಧ್ವನಿ ಸಹಾಯಕ</string>
+    <string name="destination_alert_armed">ಗಮ್ಯಸ್ಥಾನ ಎಚ್ಚರಿಕೆ ಸಕ್ರಿಯವಾಗಿದೆ</string>
+    <string name="on_time">ಸಮಯಕ್ಕೆ ಸರಿಯಾಗಿದೆ</string>
+    <string name="delayed">ವಿಳಂಬವಾಗಿದೆ</string>
+</resources>
