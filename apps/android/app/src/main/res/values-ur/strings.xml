@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">RailGuard</string>
+    <string name="dashboard">ڈیش بورڈ</string>
+    <string name="travel">سفر</string>
+    <string name="journey_guardian">جرنی گارڈین</string>
+    <string name="coach_explorer">کوچ ایکسپلورر</string>
+    <string name="family_connect">فیملی کنیکٹ</string>
+    <string name="emergency_safety">ہنگامی صورتحال اور حفاظت</string>
+    <string name="settings">ترتیبات</string>
+    <string name="search_trains">ٹرین تلاش کریں</string>
+    <string name="live_tracking">لائیو ٹریکنگ</string>
+    <string name="station_assistant">اسٹیشن اسسٹنٹ</string>
+    <string name="ai_assistant">اے آئی اسسٹنٹ</string>
+    <string name="voice_assistant">صوتی معاون</string>
+    <string name="destination_alert_armed">منزل کا الارم تیار</string>
+    <string name="on_time">وقت پر</string>
+    <string name="delayed">تاخیر کا شکار</string>
+</resources>

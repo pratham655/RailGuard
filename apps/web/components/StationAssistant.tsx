@@ -96,7 +96,7 @@ export function StationAssistant({ stationCode = "NDLS" }: StationAssistantProps
   return (
     <div className="space-y-6">
       {/* Header and Station Search Bar */}
-      <Card variant="elevated" padding="lg">
+      <Card variant="elevated">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
             <div className="flex items-center gap-2 text-xs font-bold text-blue-400 uppercase tracking-wider mb-1">
@@ -182,7 +182,7 @@ export function StationAssistant({ stationCode = "NDLS" }: StationAssistantProps
 
       {/* Tab 1: Coach Positioning Guidance */}
       {activeTab === "platform" && (
-        <Card variant="default" padding="lg" className="space-y-5">
+        <Card variant="default" className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Navigation className="w-4 h-4 text-blue-400" /> Platform Coach Halt Positioning Guide
@@ -232,7 +232,7 @@ export function StationAssistant({ stationCode = "NDLS" }: StationAssistantProps
       {/* Tab 2: Amenities */}
       {activeTab === "amenities" && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Card variant="default" padding="md" className="space-y-2">
+          <Card variant="default" className="space-y-2">
             <div className="flex items-center gap-2 text-blue-400 font-bold text-sm">
               <Coffee className="w-4 h-4" /> IRCTC Executive Lounge
             </div>
@@ -240,7 +240,7 @@ export function StationAssistant({ stationCode = "NDLS" }: StationAssistantProps
             <p className="text-xs text-slate-600">Buffet dining, reclining chairs, high-speed WiFi and luggage lockers.</p>
           </Card>
 
-          <Card variant="default" padding="md" className="space-y-2">
+          <Card variant="default" className="space-y-2">
             <div className="flex items-center gap-2 text-purple-400 font-bold text-sm">
               <Briefcase className="w-4 h-4" /> 24x7 Verified Cloak Room
             </div>
@@ -248,7 +248,7 @@ export function StationAssistant({ stationCode = "NDLS" }: StationAssistantProps
             <p className="text-xs text-slate-600">Safe luggage depository for ticket holders (₹30 per item / 24h).</p>
           </Card>
 
-          <Card variant="default" padding="md" className="space-y-2">
+          <Card variant="default" className="space-y-2">
             <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
               <ShieldCheck className="w-4 h-4" /> First-Aid & Medical Booth
             </div>
@@ -256,7 +256,7 @@ export function StationAssistant({ stationCode = "NDLS" }: StationAssistantProps
             <p className="text-xs text-slate-600">Emergency medical attendants and emergency stretcher availability.</p>
           </Card>
 
-          <Card variant="default" padding="md" className="space-y-2">
+          <Card variant="default" className="space-y-2">
             <div className="flex items-center gap-2 text-amber-400 font-bold text-sm">
               <PhoneCall className="w-4 h-4" /> RPF / GRP Assistance Post
             </div>
@@ -268,7 +268,7 @@ export function StationAssistant({ stationCode = "NDLS" }: StationAssistantProps
 
       {/* Tab 3: Accessibility */}
       {activeTab === "accessibility" && (
-        <Card variant="default" padding="lg" className="space-y-4">
+        <Card variant="default" className="space-y-4">
           <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <Accessibility className="w-4 h-4 text-emerald-400" /> Station Accessibility Features
           </h3>

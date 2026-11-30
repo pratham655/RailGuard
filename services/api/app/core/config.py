@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     RAILCORE_API_BASE_URL: str = "https://ir.railcore.tech/v1"
     RAILCORE_MAX_AGE_SECONDS: int = 120
 
+    # Public Web Base URL for Family Connect & Deep Links
+    PUBLIC_WEB_URL: str = "http://localhost:3000"
+
     model_config = SettingsConfigDict(
         env_file=[
             str(BASE_DIR / ".env"),

@@ -41,8 +41,6 @@ export default function Home() {
     persistLanguage(code);
   };
 
-  const t = useTranslation(activeLanguage);
-
   const handleJourneyCreated = (created: JourneyResponse) => {
     const formattedJourney: JourneyData = {
       trainNumber: created.train_number,
@@ -118,19 +116,18 @@ export default function Home() {
 
         {activeTab === "coach" && (
           <CoachExplorer
-            coachCode={activeJourney?.coach || "B4"}
-            assignedBerth={activeJourney?.berth ? parseInt(activeJourney.berth) : 34}
-            trainName={activeJourney?.trainName || "New Delhi Tejas Rajdhani Express"}
+            coachNumber={activeJourney?.coach || "B4"}
+            myBerthNumber={activeJourney?.berth ? parseInt(activeJourney.berth) : 34}
           />
         )}
 
         {activeTab === "station" && (
-          <StationAssistant defaultStationCode={activeJourney?.destinationStation.code || "NDLS"} />
+          <StationAssistant stationCode={activeJourney?.destinationStation.code || "NDLS"} />
         )}
 
         {activeTab === "emergency" && (
           <EmergencyCentre
-            activeLanguage={activeLanguage}
+            currentLanguage={activeLanguage}
             onOpenSeatDispute={() => setIsSeatDisputeOpen(true)}
           />
         )}
@@ -140,15 +137,15 @@ export default function Home() {
       <VoiceAssistantModal
         isOpen={isVoiceOpen}
         onClose={() => setIsVoiceOpen(false)}
-        activeLanguage={activeLanguage}
+        currentLanguage={activeLanguage}
       />
 
       <SeatDisputeModal
         isOpen={isSeatDisputeOpen}
         onClose={() => setIsSeatDisputeOpen(false)}
-        activeLanguage={activeLanguage}
         trainNumber={activeJourney?.trainNumber || "12951"}
-        pnrNumber={activeJourney?.pnr}
+        coach={activeJourney?.coach || "B4"}
+        berth={activeJourney?.berth || "34"}
       />
 
       <AssistantChatModal

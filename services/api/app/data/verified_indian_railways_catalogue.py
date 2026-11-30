@@ -58,6 +58,7 @@ VERIFIED_STATIONS_DATA: List[Tuple[str, str, str, str, float, float, int, List[s
     ("GAYA", "Gaya Junction", "Gaya", "Bihar", 24.8037, 84.9994, 9, ["WiFi", "Pilgrim Assistance", "Wheelchair"]),
     ("DNR", "Danapur", "Patna", "Bihar", 25.6186, 85.0441, 5, ["WiFi", "Waiting Hall", "Wheelchair"]),
     ("MYS", "Mysuru Junction", "Mysuru", "Karnataka", 12.3160, 76.6475, 6, ["WiFi", "Heritage Architecture", "Wheelchair"]),
+    ("KPD", "Katpadi Junction", "Vellore", "Tamil Nadu", 12.9698, 79.1362, 5, ["WiFi", "Waiting Room", "Wheelchair", "Retiring Room"]),
 ]
 
 # Verified Train Catalog with exact train numbers, names, routes, intermediate stations & schedules
@@ -104,11 +105,12 @@ VERIFIED_TRAINS_DATA: List[Dict] = [
         "destination_station_code": "MYS",
         "operating_days": ["MON", "TUE", "THU", "FRI", "SAT", "SUN"],
         "classes": ["CC", "EC"],
-        "total_distance_km": 496.0,
+        "total_distance_km": 497.0,
         "halts": [
             {"station_code": "MAS", "station_name": "MGR Chennai Central", "platform": "2", "scheduled_arrival": None, "scheduled_departure": "05:50", "halt_minutes": 0, "distance_from_origin_km": 0.0, "day_count": 1},
-            {"station_code": "SBC", "station_name": "KSR Bengaluru City", "platform": "7", "scheduled_arrival": "10:15", "scheduled_departure": "10:20", "halt_minutes": 5, "distance_from_origin_km": 358.0, "day_count": 1},
-            {"station_code": "MYS", "station_name": "Mysuru Junction", "platform": "1", "scheduled_arrival": "12:20", "scheduled_departure": None, "halt_minutes": 0, "distance_from_origin_km": 496.0, "day_count": 1},
+            {"station_code": "KPD", "station_name": "Katpadi Junction", "platform": "1", "scheduled_arrival": "07:13", "scheduled_departure": "07:15", "halt_minutes": 2, "distance_from_origin_km": 130.0, "day_count": 1},
+            {"station_code": "SBC", "station_name": "KSR Bengaluru City", "platform": "7", "scheduled_arrival": "10:00", "scheduled_departure": "10:05", "halt_minutes": 5, "distance_from_origin_km": 359.0, "day_count": 1},
+            {"station_code": "MYS", "station_name": "Mysuru Junction", "platform": "1", "scheduled_arrival": "12:20", "scheduled_departure": None, "halt_minutes": 0, "distance_from_origin_km": 497.0, "day_count": 1},
         ],
     },
 

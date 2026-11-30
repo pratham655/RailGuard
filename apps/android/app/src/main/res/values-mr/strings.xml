@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">RailGuard</string>
+    <string name="dashboard">डॅशबोर्ड</string>
+    <string name="travel">प्रवास</string>
+    <string name="journey_guardian">जर्नी गार्डियन</string>
+    <string name="coach_explorer">डबा एक्सप्लोरर</string>
+    <string name="family_connect">फॅमिली कनेक्ट</string>
+    <string name="emergency_safety">आपत्कालीन व सुरक्षा</string>
+    <string name="settings">सेटिंग्ज</string>
+    <string name="search_trains">ट्रेन शोधा</string>
+    <string name="live_tracking">थेट ट्रॅकिंग</string>
+    <string name="station_assistant">स्टेशन सहाय्यक</string>
+    <string name="ai_assistant">एआय सहाय्यक</string>
+    <string name="voice_assistant">व्हॉइस असिस्टंट</string>
+    <string name="destination_alert_armed">गंतव्य वेक-अप सज्ज</string>
+    <string name="on_time">वेळेवर</string>
+    <string name="delayed">उशिरा</string>
+</resources>

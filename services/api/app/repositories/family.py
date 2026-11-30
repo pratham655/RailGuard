@@ -41,7 +41,7 @@ class FamilyConnectRepository:
             expires_at_utc=expires.isoformat(),
             is_revoked=False,
             recipient_label=payload.recipient_label,
-            shareable_url=f"https://railguard.app/track/{token}",
+            shareable_url=f"{settings.PUBLIC_WEB_URL.rstrip('/')}/share/{token}",
         )
 
         data = record.model_dump()
