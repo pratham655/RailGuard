@@ -1,10 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Search,
   Train as TrainIcon,
-  MapPin,
   Calendar,
   Clock,
   ArrowRight,
@@ -13,15 +12,19 @@ import {
   CheckCircle2,
   Loader2,
   Sparkles,
-  Info,
-  ChevronRight,
   BellRing,
+  SlidersHorizontal,
+  Globe2,
 } from "lucide-react";
 import {
   Train,
+  TrainDiscoverItem,
   TrainRoute,
+  MediaAttribution,
   searchTrains,
+  discoverTrains,
   getTrainRoute,
+  getTrainCategoryMedia,
   createJourney,
   JourneyResponse,
 } from "@/lib/api";
@@ -29,30 +32,58 @@ import { LanguageCode, useTranslation } from "@/lib/i18n";
 import { Card } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { ProvenanceBadge } from "./ui/Badge";
+import { MediaImage } from "./ui/MediaImage";
+import { PhotographicHero } from "./ui/PhotographicHero";
 
 interface TrainDiscoveryProps {
   currentLanguage?: LanguageCode;
+  initialQuery?: string;
+  initialFromStation?: string;
+  initialToStation?: string;
   onJourneyCreated?: (journey: JourneyResponse) => void;
+  onExploreDestination?: (stationCode: string) => void;
+  onOpenAuth?: () => void;
+  mode?: "discovery" | "planner";
 }
+
+const CATEGORY_FILTERS = ["All", "Vande Bharat", "Rajdhani", "Shatabdi", "Duronto", "Garib Rath", "Superfast"];
+const DEPARTURE_WINDOWS = [
+  { id: "all", label: "Any Time" },
+  { id: "morning", label: "Morning (05–12)" },
+  { id: "afternoon", label: "Afternoon (12–17)" },
+  { id: "evening", label: "Evening (17–21)" },
+  { id: "night", label: "Night (21–05)" },
+];
+
+type DisplayTrain = Train & Partial<TrainDiscoverItem>;
 
 export function TrainDiscovery({
   currentLanguage = "en",
+  initialQuery = "",
+  initialFromStation = "",
+  initialToStation = "",
   onJourneyCreated,
+  onExploreDestination,
+  onOpenAuth,
+  mode = "discovery",
 }: TrainDiscoveryProps) {
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialQuery);
+  const [fromFilter, setFromFilter] = useState(initialFromStation);
+  const [toFilter, setToFilter] = useState(initialToStation);
+  const [selectedCategory, setSelectedCategory] = useState("All");
+  const [departureWindow, setDepartureWindow] = useState("all");
+
   const [isSearching, setIsSearching] = useState(false);
-  const [trainResults, setTrainResults] = useState<Train[]>([]);
-  const [selectedTrain, setSelectedTrain] = useState<Train | null>(null);
+  const [trainResults, setTrainResults] = useState<DisplayTrain[]>([]);
+  const [mediaMap, setMediaMap] = useState<Record<string, MediaAttribution>>({});
+  const [selectedTrain, setSelectedTrain] = useState<DisplayTrain | null>(null);
   const [route, setRoute] = useState<TrainRoute | null>(null);
   const [isLoadingRoute, setIsLoadingRoute] = useState(false);
 
-  // Form state
+  // Journey Form state
   const [boardingStation, setBoardingStation] = useState("");
   const [destinationStation, setDestinationStation] = useState("");
-  const [journeyDate, setJourneyDate] = useState(() => {
-    const today = new Date();
-    return today.toISOString().split("T")[0];
-  });
+  const [journeyDate, setJourneyDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [coach, setCoach] = useState("");
   const [berth, setBerth] = useState("");
   const [pnr, setPnr] = useState("");
@@ -62,33 +93,96 @@ export function TrainDiscovery({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const t = useTranslation(currentLanguage);
 
-  const handleSearch = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!searchQuery.trim()) return;
+  // Load initial visual trains from backend when routed via dashboard search or category filter
+  useEffect(() => {
+    if (initialFromStation || initialToStation) {
+      setFromFilter(initialFromStation);
+      setToFilter(initialToStation);
+      runFilterDiscover({ from_station: initialFromStation, to_station: initialToStation });
+    } else if (initialQuery) {
+      setSearchQuery(initialQuery);
+      runTextSearch(initialQuery);
+    }
+  }, [initialQuery, initialFromStation, initialToStation]);
 
+  // Fetch attributed category media once per unique category shown
+  useEffect(() => {
+    const categories = Array.from(new Set(trainResults.map((tr) => tr.train_type)));
+    categories.forEach((cat) => {
+      if (!mediaMap[cat]) {
+        getTrainCategoryMedia(cat).then((res) => {
+          if (res?.media) {
+            setMediaMap((prev) => ({ ...prev, [cat]: res.media }));
+          }
+        });
+      }
+    });
+  }, [trainResults]);
+
+  const runTextSearch = async (q: string) => {
     setIsSearching(true);
     setErrorMessage(null);
     setSelectedTrain(null);
     setRoute(null);
-
     try {
-      const results = await searchTrains(searchQuery.trim());
+      const results = await searchTrains(q.trim());
       setTrainResults(results);
       if (results.length === 0) {
         setErrorMessage(
-          `No trains found matching "${searchQuery}". Try searching by train number (e.g. 20607, 12951, 12004), name ("Vande Bharat", "Rajdhani"), or station ("MAS", "SBC", "NDLS").`
+          `No trains found matching "${q}". Try searching by train number (e.g. 20607, 12951, 12004), name ("Vande Bharat", "Rajdhani"), or station ("MAS", "SBC", "NDLS").`
         );
       }
     } catch (err: any) {
-      setErrorMessage(
-        err.message || "Failed to query train directory. Ensure backend service is running."
-      );
+      setErrorMessage(err.message || "Failed to query train directory. Ensure backend service is running.");
     } finally {
       setIsSearching(false);
     }
   };
 
-  const handleSelectTrain = async (train: Train) => {
+  const runFilterDiscover = async (overrides?: {
+    category?: string;
+    departure_window?: string;
+    from_station?: string;
+    to_station?: string;
+  }) => {
+    setIsSearching(true);
+    setErrorMessage(null);
+    setSelectedTrain(null);
+    setRoute(null);
+    try {
+      const cat = overrides?.category ?? selectedCategory;
+      const win = overrides?.departure_window ?? departureWindow;
+      const fromSt = overrides?.from_station ?? fromFilter;
+      const toSt = overrides?.to_station ?? toFilter;
+
+      const resp = await discoverTrains({
+        q: searchQuery.trim() || undefined,
+        from_station: fromSt.trim() || undefined,
+        to_station: toSt.trim() || undefined,
+        category: cat,
+        departure_window: win,
+      });
+      setTrainResults(resp.results);
+      if (resp.results.length === 0) {
+        setErrorMessage("No verified trains match those route/category filters. Try broadening your selection.");
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message || "Failed to load trains.");
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const handleSearch = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (searchQuery.trim()) {
+      await runTextSearch(searchQuery.trim());
+    } else {
+      await runFilterDiscover();
+    }
+  };
+
+  const handleSelectTrain = async (train: DisplayTrain) => {
     setSelectedTrain(train);
     setIsLoadingRoute(true);
     setErrorMessage(null);
@@ -100,8 +194,8 @@ export function TrainDiscovery({
       const loadedRoute = await getTrainRoute(train.train_number);
       setRoute(loadedRoute);
       if (loadedRoute.halts.length > 0) {
-        setBoardingStation(loadedRoute.halts[0].station_code);
-        setDestinationStation(loadedRoute.halts[loadedRoute.halts.length - 1].station_code);
+        setBoardingStation(train.boarding_station_code || loadedRoute.halts[0].station_code);
+        setDestinationStation(train.alighting_station_code || loadedRoute.halts[loadedRoute.halts.length - 1].station_code);
       }
     } catch (err: any) {
       setErrorMessage(err.message || "Failed to load route timetable.");
@@ -114,7 +208,6 @@ export function TrainDiscovery({
     e.preventDefault();
     if (!selectedTrain || !route) return;
 
-    // Validation 1: Required fields
     if (!boardingStation || !destinationStation) {
       setErrorMessage("Please select both boarding and destination stations.");
       return;
@@ -125,7 +218,6 @@ export function TrainDiscovery({
       return;
     }
 
-    // Validation 2: Station Ordering - Boarding must precede Destination along the route
     const boardingIndex = route.halts.findIndex((h) => h.station_code === boardingStation);
     const destIndex = route.halts.findIndex((h) => h.station_code === destinationStation);
 
@@ -141,13 +233,11 @@ export function TrainDiscovery({
       return;
     }
 
-    // Validation 3: Journey Date
     if (!journeyDate) {
       setErrorMessage("Please select a valid journey date.");
       return;
     }
 
-    // Validation 4: Optional PNR format check (10 digits if provided)
     if (pnr.trim() && !/^\d{10}$/.test(pnr.trim())) {
       setErrorMessage("PNR number must be exactly 10 numeric digits.");
       return;
@@ -168,15 +258,20 @@ export function TrainDiscovery({
       });
 
       setSuccessMessage(
-        `Journey for train ${created.train_number} initialized successfully! Journey Guardian is now armed for ${destinationStation}.`
+        `Journey for train ${created.train_number} saved! Journey Guardian is now armed for ${destinationStation}.`
       );
       if (onJourneyCreated) {
         setTimeout(() => {
           onJourneyCreated(created);
-        }, 700);
+        }, 650);
       }
     } catch (err: any) {
-      setErrorMessage(err.message || "Failed to register journey.");
+      if (err?.message === "AUTH_REQUIRED") {
+        setErrorMessage("Please sign in to save personal journeys and sync Journey Guardian alerts across devices.");
+        onOpenAuth?.();
+      } else {
+        setErrorMessage(err.message || "Failed to register journey.");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -184,55 +279,125 @@ export function TrainDiscovery({
 
   return (
     <div className="space-y-6">
-      {/* Search Header Hero Card */}
-      <Card variant="accent" className="p-6 sm:p-8">
-        <div className="max-w-2xl">
-          <div className="flex items-center gap-2 text-xs font-bold text-sky-700 uppercase tracking-wider mb-2">
+      <PhotographicHero
+        section={mode === "planner" ? "planner" : "discovery"}
+        compact
+        eyebrow={mode === "planner" ? "Interactive Journey Planner" : "Visual Rail Discovery"}
+        title={mode === "planner" ? "Scenic Routes & Protected Journey Planning" : "Explore Iconic Indian Railways Express Corridors"}
+        subtitle="Browse curated routes, inspect scheduled halts, and arm Journey Guardian alerts on verified timetables."
+      />
+
+      {/* Search & Filter Hero Card */}
+      <Card variant="accent" className="p-6 sm:p-8 space-y-5">
+        <div className="max-w-3xl">
+          <div className="flex items-center gap-2 text-xs font-bold text-sky-700 uppercase tracking-wider mb-1.5">
             <Search className="w-4 h-4 text-sky-600" />
-            <span>{t.trainDiscovery}</span>
+            <span>{mode === "planner" ? "Interactive Journey Planner" : t.trainDiscovery}</span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-            Find Your Train & Plan Journey
+            {mode === "planner" ? "Plan & Protect Your Upcoming Journey" : "Visual Train Discovery"}
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Search verified schedules by train number (e.g. 20607, 12951), train name, or major railway terminal.
+            Explore verified Indian Railways timetables by train number, service category, route halts, and departure window.
           </p>
+        </div>
 
-          <form onSubmit={handleSearch} className="mt-5 flex flex-col sm:flex-row gap-2">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder={t.searchPlaceholder}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100 text-xs sm:text-sm shadow-xs transition-all"
-              />
-            </div>
-            <Button
-              type="submit"
-              disabled={isSearching}
-              variant="primary"
-              size="md"
-              leftIcon={isSearching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+        {/* Main Search Bar */}
+        <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-2.5 max-w-3xl">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder={t.searchPlaceholder}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100 text-xs sm:text-sm shadow-xs transition-all"
+            />
+          </div>
+          <Button
+            type="submit"
+            disabled={isSearching}
+            variant="primary"
+            size="md"
+            leftIcon={isSearching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+          >
+            {isSearching ? t.loading : t.search}
+          </Button>
+        </form>
+
+        {/* Quick Suggestions + Browse All */}
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          <span className="font-semibold text-slate-600">Popular:</span>
+          {["20607", "12951", "12004", "22691"].map((code) => (
+            <button
+              key={code}
+              type="button"
+              onClick={() => {
+                setSearchQuery(code);
+                runTextSearch(code);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-white hover:bg-sky-50 text-slate-700 hover:text-sky-700 font-mono text-[11px] font-bold border border-slate-200 shadow-2xs transition-colors"
             >
-              {isSearching ? t.loading : t.search}
-            </Button>
-          </form>
+              {code}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery("");
+              setSelectedCategory("All");
+              runFilterDiscover({ category: "All" });
+            }}
+            className="px-3 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-semibold text-[11px] transition-colors"
+          >
+            Browse Verified Catalogue
+          </button>
+        </div>
 
-          {/* Quick suggestions */}
-          <div className="mt-3 flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-            <span className="font-medium">Popular:</span>
-            {["20607", "12951", "12004", "22691"].map((code) => (
+        {/* Category & Departure Window Filter Pills */}
+        <div className="pt-4 border-t border-sky-200/60 space-y-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1 flex items-center gap-1">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-sky-600" /> Category:
+            </span>
+            {CATEGORY_FILTERS.map((cat) => (
               <button
-                key={code}
+                key={cat}
+                type="button"
                 onClick={() => {
-                  setSearchQuery(code);
-                  searchTrains(code).then(setTrainResults).catch(() => {});
+                  setSelectedCategory(cat);
+                  setSearchQuery("");
+                  runFilterDiscover({ category: cat });
                 }}
-                className="px-2 py-0.5 rounded-md bg-white hover:bg-sky-50 text-slate-700 hover:text-sky-700 font-mono text-[11px] font-semibold border border-slate-200 shadow-xs transition-colors"
+                className={`px-3 py-1 rounded-full text-xs font-semibold transition-all border ${
+                  selectedCategory === cat
+                    ? "bg-sky-600 text-white border-sky-600 shadow-2xs"
+                    : "bg-white text-slate-600 border-slate-200 hover:border-sky-300"
+                }`}
               >
-                {code}
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">Departure:</span>
+            {DEPARTURE_WINDOWS.map((win) => (
+              <button
+                key={win.id}
+                type="button"
+                onClick={() => {
+                  setDepartureWindow(win.id);
+                  setSearchQuery("");
+                  runFilterDiscover({ departure_window: win.id });
+                }}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all border ${
+                  departureWindow === win.id
+                    ? "bg-teal-600 text-white border-teal-600 shadow-2xs"
+                    : "bg-white text-slate-600 border-slate-200 hover:border-teal-300"
+                }`}
+              >
+                {win.label}
               </button>
             ))}
           </div>
@@ -254,47 +419,84 @@ export function TrainDiscovery({
         </div>
       )}
 
-      {/* Train Search Results Grid */}
+      {/* Visual Train Search Results Grid */}
       {trainResults.length > 0 && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <TrainIcon className="w-4 h-4 text-sky-600" /> {t.availableTrains} ({trainResults.length})
             </h3>
-            <span className="text-xs text-slate-500 font-medium">Click a train card to inspect route & configure</span>
+            <span className="text-xs text-slate-500 font-medium">Select any train to inspect stops & arm alerts</span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {trainResults.map((t) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {trainResults.map((tr) => (
               <div
-                key={t.train_number}
-                onClick={() => handleSelectTrain(t)}
-                className={`p-5 rounded-2xl border transition-all cursor-pointer ${
-                  selectedTrain?.train_number === t.train_number
-                    ? "bg-sky-50/80 border-sky-400 shadow-sm ring-2 ring-sky-200"
-                    : "bg-white border-slate-200 hover:border-sky-300 hover:shadow-sm"
+                key={tr.train_number}
+                onClick={() => handleSelectTrain(tr)}
+                className={`rounded-2xl border overflow-hidden transition-all cursor-pointer flex flex-col justify-between bg-white ${
+                  selectedTrain?.train_number === tr.train_number
+                    ? "border-sky-500 shadow-md ring-2 ring-sky-200"
+                    : "border-slate-200 hover:border-sky-300 hover:shadow-md"
                 }`}
               >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-mono font-bold text-lg text-sky-700 bg-sky-100/70 px-2.5 py-0.5 rounded-lg border border-sky-200">
-                    {t.train_number}
-                  </span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase bg-slate-100 text-slate-700 border border-slate-200">
-                    {t.train_type}
-                  </span>
+                {/* Top Attributed Train Visual */}
+                <div className="p-3 pb-0">
+                  <MediaImage
+                    media={mediaMap[tr.train_type]}
+                    fallbackType="train"
+                    title={`${tr.train_type} Service`}
+                    className="h-32 w-full"
+                    showAttribution={true}
+                  />
                 </div>
 
-                <h4 className="font-bold text-slate-900 text-sm line-clamp-1">{t.train_name}</h4>
+                <div className="p-5 space-y-3 flex-1 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="font-mono font-bold text-base text-sky-700 bg-sky-50 px-2.5 py-0.5 rounded-lg border border-sky-200">
+                        {tr.train_number}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase bg-orange-50 text-orange-700 border border-orange-200">
+                        {tr.train_type}
+                      </span>
+                    </div>
 
-                <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
-                  <div className="flex items-center gap-1.5 font-semibold text-slate-800">
-                    <span>{t.origin_station_code}</span>
-                    <ArrowRight className="w-3 h-3 text-slate-400" />
-                    <span>{t.destination_station_code}</span>
+                    <h4 className="font-bold text-slate-900 text-sm line-clamp-2">{tr.train_name}</h4>
                   </div>
-                  <span className="text-[11px] text-slate-500">
-                    {t.total_distance_km ? `${t.total_distance_km} km` : ""}
-                  </span>
+
+                  {/* Schedule & Route Summary */}
+                  <div className="pt-3 border-t border-slate-100 space-y-2 text-xs">
+                    <div className="flex items-center justify-between text-slate-800 font-semibold">
+                      <div>
+                        <span className="font-mono text-sm">{tr.boarding_station_code || tr.origin_station_code}</span>
+                        {tr.departure_time && (
+                          <span className="block text-[11px] text-slate-500 font-normal">{tr.departure_time}</span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col items-center px-2">
+                        {tr.duration_label && (
+                          <span className="text-[10px] font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200 mb-0.5">
+                            {tr.duration_label}
+                          </span>
+                        )}
+                        <ArrowRight className="w-3.5 h-3.5 text-slate-400 rtl-flip" />
+                      </div>
+
+                      <div className="text-right">
+                        <span className="font-mono text-sm">{tr.alighting_station_code || tr.destination_station_code}</span>
+                        {tr.arrival_time && (
+                          <span className="block text-[11px] text-slate-500 font-normal">{tr.arrival_time}</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] text-slate-500">
+                      <span>{tr.operating_days?.length === 7 ? "Runs Daily" : tr.operating_days?.join(", ")}</span>
+                      <span>{tr.segment_distance_km || tr.total_distance_km} km</span>
+                    </div>
+                  </div>
                 </div>
               </div>
             ))}
@@ -302,10 +504,9 @@ export function TrainDiscovery({
         </div>
       )}
 
-      {/* Selected Train Route & Journey Creation Experience */}
+      {/* Selected Train Route & Journey Configuration Panel */}
       {selectedTrain && (
         <Card className="p-6 sm:p-8 space-y-6">
-          {/* Selected Train Header Info */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200">
             <div>
               <div className="flex flex-wrap items-center gap-2 mb-1.5">
@@ -316,11 +517,21 @@ export function TrainDiscovery({
               </div>
               <p className="text-xs text-slate-500 mt-1">
                 Route Distance: <strong>{selectedTrain.total_distance_km} km</strong> | Operating Days:{" "}
-                <strong className="text-slate-700">{selectedTrain.operating_days?.join(", ") || "Daily"}</strong>
+                <strong className="text-slate-700">{selectedTrain.operating_days?.join(", ") || "Daily"}</strong> | Classes:{" "}
+                <strong className="text-slate-700">{selectedTrain.classes?.join(", ")}</strong>
               </p>
             </div>
-            <div className="shrink-0">
-              <ProvenanceBadge freshness={selectedTrain.provenance?.freshness as any || "VERIFIED_SCHEDULE"} />
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                leftIcon={<Globe2 className="w-3.5 h-3.5 text-orange-500" />}
+                onClick={() => onExploreDestination?.(destinationStation || selectedTrain.destination_station_code)}
+              >
+                Explore {destinationStation || selectedTrain.destination_station_code}
+              </Button>
+              <ProvenanceBadge freshness={(selectedTrain.provenance?.freshness as any) || "VERIFIED_SCHEDULE"} />
             </div>
           </div>
 
@@ -336,11 +547,11 @@ export function TrainDiscovery({
                 <h4 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
                   <Clock className="w-4 h-4 text-sky-600" /> Route Timetable ({route.halts.length} stations)
                 </h4>
-                <div className="flex gap-3 overflow-x-auto pb-3 pt-1 scrollbar-thin">
+                <div className="flex gap-3 overflow-x-auto pb-3 pt-1">
                   {route.halts.map((halt, idx) => (
                     <div
                       key={halt.station_code}
-                      className="shrink-0 p-3.5 rounded-xl bg-slate-50 border border-slate-200 min-w-[160px] space-y-1.5 shadow-2xs"
+                      className="shrink-0 p-3.5 rounded-xl bg-slate-50 border border-slate-200 min-w-[165px] space-y-1.5 shadow-2xs"
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-mono font-bold text-xs text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded">
@@ -370,7 +581,6 @@ export function TrainDiscovery({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {/* Boarding Station Dropdown */}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
                       {t.sourceStation} *
@@ -388,7 +598,6 @@ export function TrainDiscovery({
                     </select>
                   </div>
 
-                  {/* Destination Station Dropdown */}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
                       {t.destStation} *
@@ -406,7 +615,6 @@ export function TrainDiscovery({
                     </select>
                   </div>
 
-                  {/* Date Input */}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
                       {t.dateOfJourney} *
@@ -420,7 +628,6 @@ export function TrainDiscovery({
                   </div>
                 </div>
 
-                {/* Optional Coach, Berth, and PNR inputs */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1.5">

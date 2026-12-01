@@ -3,18 +3,31 @@ from datetime import datetime, timezone
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 
+from app.api.v1.endpoints.auth import get_optional_current_user
 from app.providers.base import BaseRailwayProvider
 from app.providers.factory import get_railway_provider
 from app.repositories.journey import JourneyRepository, get_journey_repository
 from app.schemas.journey import Journey, JourneyCreate
 from app.schemas.provenance import DataFreshness, DataProvenance, EnvironmentClassification
+from app.schemas.user import UserResponse
 
 router = APIRouter()
 
 
-def get_current_user_id(x_passenger_id: Optional[str] = Header(None)) -> str:
-    """Extract authenticated passenger ID from header or assign standard default for local client."""
-    return x_passenger_id.strip() if x_passenger_id and x_passenger_id.strip() else "passenger_default"
+async def get_current_user_id(
+    current_user: Optional[UserResponse] = Depends(get_optional_current_user),
+    x_passenger_id: Optional[str] = Header(None),
+) -> str:
+    """Extract authenticated passenger ID from JWT/cookie, fallback to test header, or raise 401."""
+    if current_user:
+        return current_user.user_id
+    if x_passenger_id and x_passenger_id.strip():
+        return x_passenger_id.strip()
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication required to manage personal journeys.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 @router.post(
@@ -146,3 +159,23 @@ async def get_journey(
             detail=f"Journey with ID '{journey_id}' was not found.",
         )
     return journey
+
+
+@router.delete(
+    "/{journey_id}",
+    status_code=status.HTTP_200_OK,
+    summary="Delete passenger journey",
+    description="Remove a personal journey belonging to the authenticated passenger.",
+)
+async def delete_journey(
+    journey_id: str,
+    user_id: str = Depends(get_current_user_id),
+    repo: JourneyRepository = Depends(get_journey_repository),
+):
+    deleted = await repo.delete_by_id(journey_id, user_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Journey with ID '{journey_id}' was not found or belongs to another passenger.",
+        )
+    return {"status": "deleted", "journey_id": journey_id}

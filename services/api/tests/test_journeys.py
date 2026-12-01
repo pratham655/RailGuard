@@ -60,7 +60,8 @@ async def test_create_journey_invalid_halt_order():
             "destination_station_code": "MMCT",
             "journey_date": "2026-12-05",
         }
-        response = await client.post("/api/v1/journeys", json=payload)
+        headers = {"X-Passenger-Id": "test_passenger_101"}
+        response = await client.post("/api/v1/journeys", json=payload, headers=headers)
         assert response.status_code == 400
         assert "must precede" in response.json()["detail"].lower()
 
@@ -76,7 +77,8 @@ async def test_create_journey_station_not_on_route():
             "destination_station_code": "HWH",  # HWH (Howrah) is not on Mumbai Rajdhani route
             "journey_date": "2026-12-05",
         }
-        response = await client.post("/api/v1/journeys", json=payload)
+        headers = {"X-Passenger-Id": "test_passenger_101"}
+        response = await client.post("/api/v1/journeys", json=payload, headers=headers)
         assert response.status_code == 400
         assert "not on the route" in response.json()["detail"].lower()
 
@@ -85,5 +87,6 @@ async def test_create_journey_station_not_on_route():
 async def test_get_journey_not_found():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/api/v1/journeys/non_existent_journey_id")
+        headers = {"X-Passenger-Id": "test_passenger_101"}
+        response = await client.get("/api/v1/journeys/non_existent_journey_id", headers=headers)
         assert response.status_code == 404

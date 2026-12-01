@@ -62,7 +62,7 @@ fun Train3DExplorerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF090D16))
+            .background(Color(0xFFF8FAFC))
             .padding(16.dp)
     ) {
         // Header
@@ -72,21 +72,21 @@ fun Train3DExplorerScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             TextButton(onClick = onBack) {
-                Text("← Back", color = Color(0xFF60A5FA), fontSize = 14.sp)
+                Text("← Back", color = Color(0xFF0284C7), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
             Text(
-                text = "3D Train & Coach Explorer",
-                fontSize = 17.sp,
+                text = "Schematic Coach Explorer",
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = Color(0xFF0F172A)
             )
             Surface(
-                color = Color(0x332563EB),
+                color = Color(0xFFE0F2FE),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(
                     text = "Coach $bookedCoach • Berth $bookedBerth",
-                    color = Color(0xFF93C5FD),
+                    color = Color(0xFF0369A1),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -100,7 +100,7 @@ fun Train3DExplorerScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF111827), shape = RoundedCornerShape(10.dp))
+                .background(Color(0xFFE2E8F0), shape = RoundedCornerShape(12.dp))
                 .padding(4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
@@ -511,7 +511,7 @@ fun RowScope.ModeTabItem(title: String, isSelected: Boolean, onClick: () -> Unit
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
-        color = if (isSelected) Color(0xFF2563EB) else Color.Transparent,
+        color = if (isSelected) Color(0xFF0284C7) else Color.Transparent,
         modifier = Modifier.weight(1f)
     ) {
         Box(
@@ -520,7 +520,7 @@ fun RowScope.ModeTabItem(title: String, isSelected: Boolean, onClick: () -> Unit
         ) {
             Text(
                 text = title,
-                color = if (isSelected) Color.White else Color(0xFF9CA3AF),
+                color = if (isSelected) Color.White else Color(0xFF475569),
                 fontSize = 12.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
             )

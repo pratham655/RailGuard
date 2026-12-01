@@ -1,6 +1,5 @@
 package com.railguard.android.ui.emergency
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -28,7 +27,7 @@ fun EmergencyScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF090D16))
+            .background(Color(0xFFF8FAFC))
             .padding(16.dp)
     ) {
         Row(
@@ -36,14 +35,14 @@ fun EmergencyScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             TextButton(onClick = onBack) {
-                Text("← Back", color = Color(0xFF60A5FA))
+                Text("← Back", color = Color(0xFF0284C7), fontWeight = FontWeight.SemiBold)
             }
             Spacer(modifier = Modifier.weight(1f))
             Text(
                 text = "Emergency & Safety",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = Color(0xFF0F172A)
             )
             Spacer(modifier = Modifier.weight(1f))
         }
@@ -52,8 +51,8 @@ fun EmergencyScreen(
 
         // SOS Banner
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF450A0A)),
-            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE4E6)),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -61,13 +60,13 @@ fun EmergencyScreen(
                     text = "PASSENGER EMERGENCY MODE",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Black,
-                    color = Color(0xFFF87171),
+                    color = Color(0xFFBE123C),
                     letterSpacing = 1.sp
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Verified 24x7 Government & Railway Helplines. Requires confirmation before calling.",
-                    color = Color(0xFFFEE2E2),
+                    text = "Verified 24x7 Government & Railway Helplines. Accessible to guests. Requires confirmation before calling.",
+                    color = Color(0xFF881337),
                     fontSize = 12.sp
                 )
             }
@@ -77,8 +76,9 @@ fun EmergencyScreen(
 
         // RailMadad 139 Card
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF11192E)),
-            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(16.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable {
@@ -94,11 +94,11 @@ fun EmergencyScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("RAILWAY HELPLINE", fontSize = 10.sp, color = Color(0xFF60A5FA), fontWeight = FontWeight.Bold)
-                    Text("RailMadad Security (139)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text("Security escort, TTE, seat disputes, medical", fontSize = 11.sp, color = Color(0xFF9CA3AF))
+                    Text("RAILWAY HELPLINE", fontSize = 10.sp, color = Color(0xFF0284C7), fontWeight = FontWeight.Bold)
+                    Text("RailMadad Security (139)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                    Text("Security escort, TTE, seat disputes, medical", fontSize = 11.sp, color = Color(0xFF64748B))
                 }
-                Text("139", fontSize = 24.sp, fontWeight = FontWeight.Black, color = Color(0xFF60A5FA))
+                Text("139", fontSize = 24.sp, fontWeight = FontWeight.Black, color = Color(0xFF0284C7))
             }
         }
 
@@ -106,8 +106,9 @@ fun EmergencyScreen(
 
         // ERSS 112 Card
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1010)),
-            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(16.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable {
@@ -123,11 +124,11 @@ fun EmergencyScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("POLICE / POLICE ESCORT", fontSize = 10.sp, color = Color(0xFFF87171), fontWeight = FontWeight.Bold)
-                    Text("National Police Emergency (112)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text("Threats, violence, theft or immediate danger", fontSize = 11.sp, color = Color(0xFF9CA3AF))
+                    Text("POLICE / RPF ESCORT", fontSize = 10.sp, color = Color(0xFFE11D48), fontWeight = FontWeight.Bold)
+                    Text("National Police Emergency (112)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                    Text("Threats, violence, theft or immediate danger", fontSize = 11.sp, color = Color(0xFF64748B))
                 }
-                Text("112", fontSize = 24.sp, fontWeight = FontWeight.Black, color = Color(0xFFF87171))
+                Text("112", fontSize = 24.sp, fontWeight = FontWeight.Black, color = Color(0xFFE11D48))
             }
         }
 
@@ -135,8 +136,9 @@ fun EmergencyScreen(
 
         // Ambulance 102 Card
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF0F1E19)),
-            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(16.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable {
@@ -152,11 +154,11 @@ fun EmergencyScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("MEDICAL / AMBULANCE", fontSize = 10.sp, color = Color(0xFF34D399), fontWeight = FontWeight.Bold)
-                    Text("National Ambulance (102)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text("Medical assistance at upcoming junction", fontSize = 11.sp, color = Color(0xFF9CA3AF))
+                    Text("MEDICAL / AMBULANCE", fontSize = 10.sp, color = Color(0xFF0D9488), fontWeight = FontWeight.Bold)
+                    Text("National Ambulance (102)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                    Text("Medical assistance at upcoming junction", fontSize = 11.sp, color = Color(0xFF64748B))
                 }
-                Text("102", fontSize = 24.sp, fontWeight = FontWeight.Black, color = Color(0xFF34D399))
+                Text("102", fontSize = 24.sp, fontWeight = FontWeight.Black, color = Color(0xFF0D9488))
             }
         }
 
@@ -164,42 +166,45 @@ fun EmergencyScreen(
 
         // Seat Dispute Notice
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1917)),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7)),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Seat / Berth Dispute Advice",
+                    text = "Seat / Berth Dispute Safety Advice",
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFFBBF24),
+                    color = Color(0xFF92400E),
                     fontSize = 13.sp
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Do not physically confront or argue with any passenger. Contact the TTE in your coach or dial 139 for RailMadad staff intervention.",
-                    color = Color(0xFFD1D5DB),
+                    color = Color(0xFF78350F),
                     fontSize = 12.sp
                 )
             }
         }
 
-        // Accidental Call Confirmation Dialog
         if (pendingCallNumber != null) {
             AlertDialog(
                 onDismissRequest = {
                     pendingCallNumber = null
                     pendingCallLabel = null
                 },
+                containerColor = Color.White,
                 title = {
-                    Text("Confirm Emergency Call", fontWeight = FontWeight.Bold)
+                    Text("Confirm Emergency Call", fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
                 },
                 text = {
-                    Text("Are you sure you want to call ${pendingCallLabel ?: ""} (${pendingCallNumber ?: ""})?")
+                    Text(
+                        "Are you sure you want to call ${pendingCallLabel ?: ""} (${pendingCallNumber ?: ""})?",
+                        color = Color(0xFF475569)
+                    )
                 },
                 confirmButton = {
                     Button(
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE11D48)),
                         onClick = {
                             val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$pendingCallNumber"))
                             context.startActivity(intent)
@@ -207,7 +212,7 @@ fun EmergencyScreen(
                             pendingCallLabel = null
                         }
                     ) {
-                        Text("Yes, Call Now", fontWeight = FontWeight.Bold)
+                        Text("Yes, Call Now", fontWeight = FontWeight.Bold, color = Color.White)
                     }
                 },
                 dismissButton = {
@@ -217,7 +222,7 @@ fun EmergencyScreen(
                             pendingCallLabel = null
                         }
                     ) {
-                        Text("Cancel")
+                        Text("Cancel", color = Color(0xFF64748B))
                     }
                 }
             )

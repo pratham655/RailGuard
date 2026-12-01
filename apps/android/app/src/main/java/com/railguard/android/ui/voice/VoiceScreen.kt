@@ -1,11 +1,17 @@
 package com.railguard.android.ui.voice
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,96 +21,216 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.railguard.android.data.repository.VoiceRepository
+import kotlinx.coroutines.launch
+import java.io.File
 
 @Composable
 fun VoiceScreen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    languageCode: String = "en"
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val voiceRepo = remember { VoiceRepository(context) }
+
     var isListening by remember { mutableStateOf(false) }
+    var isProcessing by remember { mutableStateOf(false) }
+    var isSpeaking by remember { mutableStateOf(false) }
     var recognizedText by remember { mutableStateOf("") }
-    var resolvedIntent by remember { mutableStateOf<String?>(null) }
+    var typedInput by remember { mutableStateOf("") }
+    var resolvedProviderLabel by remember { mutableStateOf<String?>(null) }
     var assistantResponse by remember { mutableStateOf<String?>(null) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+    var lastAudioFile by remember { mutableStateOf<File?>(null) }
     var pendingCallNumber by remember { mutableStateOf<String?>(null) }
+
+    fun handleResultAudio(file: File?) {
+        lastAudioFile = file
+        if (file != null) {
+            isSpeaking = true
+            voiceRepo.playAudioFile(
+                file = file,
+                onCompletion = { isSpeaking = false },
+                onError = {
+                    isSpeaking = false
+                    statusBanner = "Audio playback failed — read written answer below."
+                }
+            )
+        }
+    }
+
+    fun startVoiceCapture() {
+        voiceRepo.stopPlayback()
+        isSpeaking = false
+        statusBanner = null
+        val started = voiceRepo.startRecording()
+        if (started) {
+            isListening = true
+        } else {
+            isListening = false
+            statusBanner = "Unable to start microphone recorder. Use the typed query box below."
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startVoiceCapture()
+        } else {
+            statusBanner = "Microphone permission declined. You can type your railway question below instead."
+        }
+    }
+
+    // Lifecycle safety: stop mic capture & speaker output immediately when leaving screen
+    DisposableEffect(Unit) {
+        onDispose {
+            voiceRepo.releaseAll()
+            lastAudioFile?.delete()
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF090D16))
+            .background(Color(0xFFF8FAFC))
+            .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        // Top Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onBack) {
-                Text("← Back", color = Color(0xFF60A5FA), fontSize = 14.sp)
+            TextButton(onClick = {
+                voiceRepo.releaseAll()
+                onBack()
+            }) {
+                Text("← Back", color = Color(0xFF0284C7), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
             Text(
-                text = "Voice Assistant",
+                text = "Voice Agent",
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = Color(0xFF0F172A)
             )
-            Spacer(modifier = Modifier.width(48.dp))
+            Surface(
+                color = Color(0xFFE0F2FE),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = "AI Voice",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0369A1),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        // Instruction Card
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF11192E)),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
             shape = RoundedCornerShape(16.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Multilingual Voice Recognition",
+                    text = "OpenRouter Multilingual Voice Assistance",
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = Color(0xFF0F172A),
                     fontSize = 15.sp
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Supports 12 Indian languages with deterministic safety intent routing. Emergency & safety phrases bypass LLM directly.",
-                    color = Color(0xFF9CA3AF),
+                    text = "AI-generated voice grounded on verified railway records across 12 Indian languages. Never fabricates live delays when offline.",
+                    color = Color(0xFF64748B),
                     fontSize = 12.sp
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(28.dp))
+        if (statusBanner != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = statusBanner!!,
+                    color = Color(0xFF92400E),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
 
-        // Push to talk central area
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentAlignment = Alignment.Center
+        Spacer(modifier = Modifier.height(22.dp))
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
                     onClick = {
-                        isListening = !isListening
-                        if (isListening) {
-                            recognizedText = "Where is my train right now?"
-                            resolvedIntent = "STATUS_INQUIRY"
-                            assistantResponse = "Train 12951 is approaching Vadodara Junction (BRC) running +8 minutes late. Expected arrival at NDLS is 08:40 AM."
+                        if (isProcessing) return@Surface
+                        if (!isListening) {
+                            val hasPerm = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasPerm) {
+                                startVoiceCapture()
+                            } else {
+                                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        } else {
+                            isListening = false
+                            isProcessing = true
+                            scope.launch {
+                                try {
+                                    val bytes = voiceRepo.stopRecordingAndReadBytes()
+                                    if (bytes == null || bytes.isEmpty()) {
+                                        statusBanner = "No audio recorded. Please speak clearly or type below."
+                                    } else {
+                                        val res = voiceRepo.transcribeAndReply(bytes, languageCode)
+                                        recognizedText = res.transcript
+                                        resolvedProviderLabel = res.providerLabel
+                                        assistantResponse = res.replyText
+                                        if (res.voiceErrorNote != null) {
+                                            statusBanner = res.voiceErrorNote
+                                        }
+                                        handleResultAudio(res.spokenAudioFile)
+                                    }
+                                } catch (e: Exception) {
+                                    statusBanner = e.message ?: "Transcription failed — use typed fallback below."
+                                } finally {
+                                    isProcessing = false
+                                }
+                            }
                         }
                     },
                     shape = CircleShape,
-                    color = if (isListening) Color(0xFFDC2626) else Color(0xFF2563EB),
-                    shadowElevation = 8.dp,
-                    modifier = Modifier.size(96.dp)
+                    color = if (isListening) Color(0xFFE11D48) else Color(0xFF0284C7),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.size(92.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = if (isListening) "🎙️ Active" else "🎙️ Speak",
+                            text = when {
+                                isProcessing -> "Wait..."
+                                isListening -> "Stop"
+                                else -> "Speak"
+                            },
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
@@ -112,43 +238,131 @@ fun VoiceScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = if (isListening) "Listening in Hindi, English & Regional..." else "Tap to Speak",
-                    color = if (isListening) Color(0xFFF87171) else Color(0xFF9CA3AF),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-
-                if (recognizedText.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(20.dp))
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                if (isListening) {
+                    OutlinedButton(
+                        onClick = {
+                            voiceRepo.stopRecording(deleteFile = true)
+                            isListening = false
+                            statusBanner = "Recording cancelled."
+                        },
+                        shape = RoundedCornerShape(12.dp)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Text("YOU SAID:", fontSize = 10.sp, color = Color(0xFF94A3B8), fontWeight = FontWeight.Bold)
-                            Text("\"$recognizedText\"", fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Cancel", color = Color(0xFF475569), fontSize = 12.sp)
+                    }
+                }
 
-                            if (resolvedIntent != null) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text("RESOLVED INTENT: $resolvedIntent", fontSize = 10.sp, color = Color(0xFF60A5FA), fontWeight = FontWeight.Bold)
-                            }
+                if (isSpeaking) {
+                    Button(
+                        onClick = {
+                            voiceRepo.stopPlayback()
+                            isSpeaking = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE11D48)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Stop Audio", color = Color.White, fontSize = 12.sp)
+                    }
+                } else if (lastAudioFile != null && !isListening && !isProcessing) {
+                    OutlinedButton(
+                        onClick = { handleResultAudio(lastAudioFile) },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Replay", color = Color(0xFF0284C7), fontSize = 12.sp)
+                    }
+                }
+            }
 
-                            if (assistantResponse != null) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(assistantResponse!!, fontSize = 13.sp, color = Color(0xFFE2E8F0))
-                            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = when {
+                    isListening -> "Recording voice... Tap Stop to transcribe"
+                    isProcessing -> "Transcribing & verifying railway records..."
+                    isSpeaking -> "Speaking AI-generated audio reply..."
+                    else -> "Tap Speak or type your question below"
+                },
+                color = if (isListening) Color(0xFFE11D48) else Color(0xFF64748B),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+
+            if (recognizedText.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(18.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(14.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("RECOGNIZED QUERY:", fontSize = 10.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Bold)
+                        Text("\"$recognizedText\"", fontSize = 14.sp, color = Color(0xFF0F172A), fontWeight = FontWeight.SemiBold)
+
+                        if (resolvedProviderLabel != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                "SOURCE: $resolvedProviderLabel • AI-Generated Voice",
+                                fontSize = 10.sp,
+                                color = Color(0xFF0284C7),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (assistantResponse != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(assistantResponse!!, fontSize = 13.sp, color = Color(0xFF334155))
                         }
                     }
                 }
             }
         }
 
-        // Voice test quick chips
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Typed Fallback Query Form
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = typedInput,
+                onValueChange = { typedInput = it },
+                placeholder = { Text("Type query fallback (e.g. Train 12951 delay)", fontSize = 12.sp) },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            Button(
+                onClick = {
+                    val query = typedInput.trim()
+                    if (query.isEmpty() || isProcessing) return@Button
+                    typedInput = ""
+                    isProcessing = true
+                    statusBanner = null
+                    scope.launch {
+                        try {
+                            val res = voiceRepo.processTextQuery(query, languageCode)
+                            recognizedText = res.transcript
+                            resolvedProviderLabel = res.providerLabel
+                            assistantResponse = res.replyText
+                            if (res.voiceErrorNote != null) statusBanner = res.voiceErrorNote
+                            handleResultAudio(res.spokenAudioFile)
+                        } finally {
+                            isProcessing = false
+                        }
+                    }
+                },
+                enabled = typedInput.isNotBlank() && !isProcessing,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0D9488)),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text("Ask", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
         Text(
-            text = "TEST VOICE INTENTS (DETERMINISTIC SAFETY):",
+            text = "SAFETY QUICK ACTIONS:",
             fontSize = 10.sp,
             color = Color(0xFF64748B),
             fontWeight = FontWeight.Bold,
@@ -161,44 +375,48 @@ fun VoiceScreen(
         ) {
             Button(
                 onClick = {
+                    voiceRepo.stopPlayback()
+                    isSpeaking = false
                     recognizedText = "Emergency! Call 112 police immediately"
-                    resolvedIntent = "EMERGENCY_DISPATCH"
-                    assistantResponse = "CRITICAL SAFETY: Routing to National Emergency Police (112). Accidental call dialog displayed."
+                    resolvedProviderLabel = "Deterministic Safety Router"
+                    assistantResponse = "CRITICAL SAFETY: Routing to National Emergency Police (112) and RailMadad (139)."
                     pendingCallNumber = "112"
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7F1D1D)),
-                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE11D48)),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Text("🚨 112 Help", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("112 Help", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
 
             Button(
                 onClick = {
+                    voiceRepo.stopPlayback()
+                    isSpeaking = false
                     recognizedText = "Someone is occupying my reserved seat"
-                    resolvedIntent = "SEAT_DISPUTE"
-                    assistantResponse = "SAFETY ADVICE: Avoid direct confrontation. Show digital ticket politely. Contact Coach TTE or dial 139 (Security Key 1) for escort."
+                    resolvedProviderLabel = "Deterministic Safety Router"
+                    assistantResponse = "SAFETY ADVICE: Do not physically confront occupants. Show your ticket to Coach TTE or dial 139."
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
-                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Text("🪑 Seat Dispute", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Seat Dispute", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
         }
     }
 
-    // Accidental Call Protection Dialog
     if (pendingCallNumber != null) {
         AlertDialog(
             onDismissRequest = { pendingCallNumber = null },
+            containerColor = Color.White,
             title = {
-                Text("Confirm Emergency Call", fontWeight = FontWeight.Bold, color = Color.White)
+                Text("Confirm Emergency Call", fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
             },
             text = {
                 Text(
-                    "You are about to place a live voice call to $pendingCallNumber. Please confirm this is a genuine safety requirement.",
-                    color = Color(0xFFD1D5DB),
+                    "You are about to open your phone dialer to call $pendingCallNumber. Please confirm.",
+                    color = Color(0xFF475569),
                     fontSize = 13.sp
                 )
             },
@@ -210,18 +428,16 @@ fun VoiceScreen(
                         val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$num"))
                         context.startActivity(intent)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE11D48))
                 ) {
-                    Text("Yes, Call Now", fontWeight = FontWeight.Bold)
+                    Text("Yes, Call Now", fontWeight = FontWeight.Bold, color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingCallNumber = null }) {
-                    Text("Cancel", color = Color(0xFF9CA3AF))
+                    Text("Cancel", color = Color(0xFF64748B))
                 }
-            },
-            containerColor = Color(0xFF1F2937),
-            shape = RoundedCornerShape(16.dp)
+            }
         )
     }
 }

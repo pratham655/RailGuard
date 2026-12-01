@@ -1,20 +1,405 @@
+import json
 import re
+import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, Header, HTTPException, status
-import httpx
+from typing import Any, Dict, List, Optional, Tuple
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
 
-from app.core.config import settings
+from app.api.v1.endpoints.auth import get_optional_current_user
+from app.providers.ai_chat import BaseAIProvider, get_ai_chat_provider
 from app.providers.base import BaseRailwayProvider
+from app.providers.destination import BaseDestinationProvider, get_destination_provider
 from app.providers.factory import get_railway_provider
 from app.repositories.journey import JourneyRepository, get_journey_repository
-from app.schemas.assistant import AssistantChatRequest, AssistantChatResponse
+from app.schemas.assistant import AssistantChatRequest, AssistantChatResponse, ChatMessage
+from app.schemas.train import Train
+from app.schemas.user import UserResponse
 
 router = APIRouter()
 
+_assistant_rate_limits: Dict[str, List[float]] = {}
 
-def get_current_user_id(x_passenger_id: Optional[str] = Header(None)) -> str:
-    return x_passenger_id.strip() if x_passenger_id and x_passenger_id.strip() else "passenger_default"
+_GREETING_RE = re.compile(
+    r"^(hi|hello|hey|namaste|good morning|good afternoon|good evening|hii+|hola|thanks|thank you)[!.,?\s]*$",
+    re.IGNORECASE,
+)
+
+_KNOWN_STATION_HUBS = {
+    "NDLS", "MMCT", "CSMT", "MAS", "SBC", "MYS", "BSB", "HWH", "ADI",
+    "BRC", "AGC", "LKO", "BPL", "KPD", "PURI", "ST", "RTM", "KOTA",
+    "CNB", "PRYJ", "DDU", "PNBE", "BCT", "JP", "PUNE", "SC", "HYB",
+}
+
+_SEARCH_STOPWORDS = {
+    "what", "about", "is", "the", "train", "trains", "express", "running",
+    "late", "delay", "delayed", "status", "where", "live", "please", "tell",
+    "me", "check", "for", "of", "on", "today", "now", "when", "does", "my",
+    "which", "are", "how", "and", "to", "from", "in",
+}
+
+
+def _enforce_rate_limit(request: Request, max_requests: int = 20, window_seconds: int = 60) -> None:
+    ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    timestamps = [t for t in _assistant_rate_limits.get(ip, []) if now - t < window_seconds]
+    if len(timestamps) >= max_requests:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Assistant rate limit reached. Please wait a minute before sending more queries.",
+        )
+    timestamps.append(now)
+    _assistant_rate_limits[ip] = timestamps
+
+
+def _is_pure_greeting(message: str) -> bool:
+    return bool(_GREETING_RE.match(message.strip()))
+
+
+async def _find_recent_train_in_history(
+    history: List[ChatMessage],
+    provider: BaseRailwayProvider,
+) -> Optional[Train]:
+    for msg in reversed(history):
+        nums = re.findall(r"\b(\d{4,5})\b", msg.content)
+        for num in nums:
+            found = await provider.get_train_by_number(num)
+            if found:
+                return found
+    return None
+
+
+async def _search_trains_by_message_terms(
+    message: str,
+    provider: BaseRailwayProvider,
+) -> List[Train]:
+    cleaned_words = [
+        w for w in re.findall(r"[A-Za-z]+", message.lower())
+        if len(w) >= 3 and w not in _SEARCH_STOPWORDS
+    ]
+    if not cleaned_words:
+        return []
+
+    seen: Dict[str, Train] = {}
+    # Try full cleaned phrase first, then strong service-brand tokens (e.g. rajdhani, vande, shatabdi)
+    queries = []
+    if len(cleaned_words) >= 2:
+        queries.append(" ".join(cleaned_words))
+    queries.extend(cleaned_words)
+
+    for q in queries:
+        matches = await provider.search_trains(q)
+        for t in matches:
+            seen[t.train_number] = t
+        if seen and len(queries) > 1 and q == queries[0]:
+            break
+
+    return list(seen.values())
+
+
+async def _gather_grounded_context(
+    payload: AssistantChatRequest,
+    current_user: Optional[UserResponse],
+    x_passenger_id: Optional[str],
+    repo: JourneyRepository,
+    provider: BaseRailwayProvider,
+    dest_provider: BaseDestinationProvider,
+):
+    raw_msg = payload.message.strip()
+    q = raw_msg.lower()
+
+    if _is_pure_greeting(raw_msg):
+        verified_facts: Dict[str, Any] = {
+            "is_greeting": True,
+            "authenticated_passenger": bool(current_user),
+            "verified_schedule_available": False,
+            "live_telemetry_available": False,
+            "telemetry_status": "NOT_REQUESTED",
+            "emergency_railway": "139 (RailMadad)",
+            "emergency_police": "112",
+        }
+        return None, None, None, None, None, None, verified_facts, []
+
+    user_id = current_user.user_id if current_user else (x_passenger_id.strip() if x_passenger_id else None)
+    active_journey = None
+    if user_id:
+        user_journeys = await repo.list_by_user(user_id)
+        if user_journeys:
+            active_journey = user_journeys[0]
+
+    prior_train = await _find_recent_train_in_history(payload.conversation_history, provider)
+
+    train: Optional[Train] = None
+    target_train_number: Optional[str] = None
+    context_resolved_from_history = False
+    ambiguous_trains: List[Dict[str, str]] = []
+
+    # 1. Explicit train number in current user message
+    train_match = re.search(r"\b(\d{4,5})\b", raw_msg)
+    if train_match:
+        target_train_number = train_match.group(1)
+        train = await provider.get_train_by_number(target_train_number)
+
+    # 2. Train name/brand search in current message (e.g. "Rajdhani Express", "Vande Bharat")
+    if train is None and not target_train_number:
+        name_matches = await _search_trains_by_message_terms(raw_msg, provider)
+        if name_matches:
+            # Prefer prior train from conversation history if it matches the named service
+            if prior_train and any(m.train_number == prior_train.train_number for m in name_matches):
+                train = prior_train
+                target_train_number = prior_train.train_number
+                context_resolved_from_history = True
+                ambiguous_trains = [
+                    {
+                        "train_number": m.train_number,
+                        "train_name": m.train_name,
+                        "origin": m.origin_station_code,
+                        "destination": m.destination_station_code,
+                    }
+                    for m in name_matches
+                    if m.train_number != prior_train.train_number
+                ][:4]
+            elif len(name_matches) == 1:
+                train = name_matches[0]
+                target_train_number = train.train_number
+            else:
+                ambiguous_trains = [
+                    {
+                        "train_number": m.train_number,
+                        "train_name": m.train_name,
+                        "origin": m.origin_station_code,
+                        "destination": m.destination_station_code,
+                    }
+                    for m in name_matches[:5]
+                ]
+
+    # 3. Pronouns / contextual follow-ups referring back to previously discussed train
+    if train is None and not target_train_number and not ambiguous_trains:
+        contextual_follow_up = any(
+            k in q
+            for k in [
+                "delay", "late", "status", "running", "where", "next",
+                "stop", "halt", "route", "schedule", "speed", "it", "that train", "this train",
+                "coach", "berth", "seat", "platform",
+            ]
+        )
+        if contextual_follow_up:
+            if prior_train:
+                train = prior_train
+                target_train_number = prior_train.train_number
+                context_resolved_from_history = True
+            elif active_journey:
+                target_train_number = active_journey.train_number
+                train = await provider.get_train_by_number(target_train_number)
+
+    route = await provider.get_train_route(target_train_number) if train else None
+    live_status = None
+    telemetry_status = "NOT_REQUESTED"
+    telemetry_timestamp: Optional[str] = None
+
+    wants_telemetry = bool(
+        train
+        and (
+            any(k in q for k in ["delay", "late", "status", "running", "where", "live", "eta", "speed", "next", "what about"])
+            or context_resolved_from_history
+        )
+    )
+    if train and wants_telemetry:
+        live_status = await provider.get_live_train_status(
+            train.train_number,
+            datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        )
+        if live_status:
+            prov = live_status.get("provenance") or {}
+            freshness = str(prov.get("freshness") or "LIVE_TELEMETRY")
+            telemetry_timestamp = prov.get("source_timestamp_utc") or prov.get("retrieval_timestamp_utc")
+            telemetry_status = "CACHED_VERIFIED_DATA" if "CACHED" in freshness else "LIVE_TELEMETRY"
+        else:
+            telemetry_status = "UNAVAILABLE"
+
+    # Match station from current message, then recent history, then active journey
+    matched_station = None
+    for src_text in [raw_msg] + [m.content for m in reversed(payload.conversation_history[-4:])]:
+        words = re.findall(r"\b[A-Za-z]{2,15}\b", src_text)
+        for w in words:
+            if w.upper() in _KNOWN_STATION_HUBS:
+                matched_station = await provider.get_station_by_code(w.upper())
+                if matched_station:
+                    break
+        if matched_station:
+            break
+    if not matched_station and active_journey:
+        matched_station = await provider.get_station_by_code(active_journey.destination_station.station_code)
+
+    destination_info = None
+    # Trigger destination discovery only for tourist/places/city queries, NOT operational 'next station' queries
+    if matched_station and any(
+        k in q
+        for k in ["visit", "place", "attraction", "food", "eat", "destination", "explore", "sightseeing", "tourist", "city", "hotel", "amenities", "facility", "facilities"]
+    ):
+        destination_info = await dest_provider.get_destination_by_station(matched_station)
+
+    is_safety_query = any(k in q for k in ["emergency", "police", "help", "sos", "medical", "seat", "dispute", "helpline"])
+
+    tools_called: List[str] = []
+    if train or matched_station or ambiguous_trains:
+        tools_called.append("get_verified_schedule_catalogue")
+    if live_status is not None:
+        tools_called.append(
+            "get_cached_railway_telemetry" if telemetry_status == "CACHED_VERIFIED_DATA" else "get_live_railway_telemetry"
+        )
+    if destination_info is not None:
+        tools_called.append("get_destination_discovery_provider")
+    if is_safety_query:
+        tools_called.append("get_emergency_directory")
+
+    verified_facts: Dict[str, Any] = {
+        "is_greeting": False,
+        "authenticated_passenger": bool(current_user),
+        "verified_schedule_available": train is not None,
+        "context_resolved_from_history": context_resolved_from_history,
+        "train_number": train.train_number if train else target_train_number,
+        "train_name": train.train_name if train else None,
+        "train_type": train.train_type if train else None,
+        "origin": train.origin_station_code if train else None,
+        "destination": train.destination_station_code if train else None,
+        "operating_days": train.operating_days if train else None,
+        "classes": train.classes if train else None,
+        "total_distance_km": train.total_distance_km if train else None,
+        "halts_count": len(route.halts) if route else None,
+        "scheduled_halts": [
+            {
+                "code": h.station_code,
+                "name": h.station_name,
+                "arrival": h.scheduled_arrival,
+                "departure": h.scheduled_departure,
+            }
+            for h in (route.halts[:8] if route else [])
+        ],
+        "ambiguous_trains": ambiguous_trains,
+        "telemetry_status": telemetry_status,
+        "live_telemetry_available": live_status is not None,
+        "telemetry_source_timestamp_utc": telemetry_timestamp,
+        "current_delay_minutes": live_status.get("current_delay_minutes") if live_status else None,
+        "current_status": live_status.get("current_status") if live_status else None,
+        "next_station": (
+            f"{live_status['next_station_name']} ({live_status['next_station_code']})"
+            if live_status
+            else None
+        ),
+        "emergency_railway": "139 (RailMadad)",
+        "emergency_police": "112",
+        "coach": active_journey.coach if active_journey else None,
+        "berth": active_journey.berth if active_journey else None,
+        "station": matched_station.name if matched_station else None,
+        "station_platforms": matched_station.platforms_count if matched_station else None,
+        "station_facilities": matched_station.facilities if matched_station else None,
+        "destination_attractions": [a.title for a in destination_info.attractions[:5]] if destination_info else None,
+    }
+
+    return train, route, live_status, matched_station, destination_info, active_journey, verified_facts, tools_called
+
+
+def _deterministic_grounded_reply(
+    query_text: str,
+    target_train_number: Optional[str],
+    train: Any,
+    live_status: Any,
+    matched_station: Any,
+    destination_info: Any,
+    active_journey: Any,
+    verified_facts: Dict[str, Any],
+) -> str:
+    q = query_text.lower().strip()
+
+    if verified_facts.get("is_greeting"):
+        return (
+            "Hello! I am RailGuard Assistant. Ask me about Indian Railways trains (for example Train 12951 or 20607), "
+            "live status, station facilities, destination guides, or safety helplines (139 / 112)."
+        )
+
+    if any(k in q for k in ["emergency", "police", "help", "sos", "medical"]):
+        return (
+            f"Verified official helplines: Railway Security & Assistance (RailMadad) is {verified_facts['emergency_railway']} "
+            f"and National Emergency Police/RPF is {verified_facts['emergency_police']}. Open Emergency & Safety for guided dialing."
+        )
+
+    ambiguous = verified_facts.get("ambiguous_trains") or []
+    if not train and ambiguous:
+        options = ", ".join(f"{t['train_number']} ({t['train_name']})" for t in ambiguous[:3])
+        return (
+            f"Multiple verified railway services match your query: {options}. "
+            "Could you specify which 5-digit train number you want me to check for schedules or live telemetry?"
+        )
+
+    if destination_info and any(k in q for k in ["visit", "place", "attraction", "explore", "see", "city", "food"]):
+        top_places = ", ".join([a.title for a in destination_info.attractions[:4]])
+        if top_places:
+            return (
+                f"Around {destination_info.city} ({destination_info.station_name}), open knowledge sources highlight: {top_places}. "
+                "Open Explore Destinations in the sidebar to inspect straight-line station distances and attributed guides."
+            )
+        return (
+            f"{destination_info.city} ({destination_info.station_name}, {destination_info.state}) has {destination_info.platforms_count} platform(s). "
+            "Detailed attraction feeds require live Wikimedia connectivity or an optional Places API key."
+        )
+
+    if matched_station and any(k in q for k in ["facility", "facilities", "amenities", "wheelchair", "platform", "station"]):
+        facs = ", ".join(matched_station.facilities) if matched_station.facilities else "standard passenger waiting facilities"
+        return f"{matched_station.name} ({matched_station.code}) operates {matched_station.platforms_count} platform(s). Verified listed facilities: {facs}."
+
+    if train:
+        context_prefix = ""
+        if verified_facts.get("context_resolved_from_history"):
+            context_prefix = (
+                f"Continuing with Train {train.train_number} ({train.train_name}) from your conversation: "
+            )
+
+        if live_status:
+            telemetry_label = (
+                "cached verified telemetry"
+                if verified_facts.get("telemetry_status") == "CACHED_VERIFIED_DATA"
+                else "live railway telemetry"
+            )
+            return (
+                f"{context_prefix}Train {train.train_number} ({train.train_name}) reports {telemetry_label} status "
+                f"{live_status.get('current_status', 'RUNNING')} with +{live_status.get('current_delay_minutes', 0)} min delay. "
+                f"Next stop: {verified_facts.get('next_station') or 'checking route'}. "
+                f"(Verified schedule: {train.origin_station_code} to {train.destination_station_code}, {train.total_distance_km} km.)"
+            )
+
+        return (
+            f"{context_prefix}Verified schedule record for Train {train.train_number} ({train.train_name}, {train.train_type}): "
+            f"{train.origin_station_code} to {train.destination_station_code} ({train.total_distance_km} km). "
+            "Live running telemetry is currently unavailable from live railway feeds — please check NTES or station displays for real-time delays."
+        )
+
+    if target_train_number:
+        return f"Train '{target_train_number}' was not found in the verified railway directory."
+
+    if any(k in q for k in ["seat", "berth", "coach"]):
+        if active_journey and active_journey.coach:
+            return (
+                f"From your saved journey record on Train {active_journey.train_number}, your coach is {active_journey.coach}"
+                + (f", berth {active_journey.berth}." if active_journey.berth else ".")
+                + " If someone is occupying your reserved berth, open Seat Dispute Assistance without confrontation."
+            )
+        return "No personal coach or berth record is attached to your session. Sign in and save your journey, or inspect schematic layouts in Coach Explorer."
+
+    return (
+        "Ask me about a specific train number (like 12951 or 20607), station facilities, destination attractions, "
+        "or official railway helplines (139 / 112)."
+    )
+
+
+@router.get(
+    "/models",
+    summary="Inspect active AI LLM provider configuration and available models",
+)
+async def get_assistant_models(
+    chat_provider: BaseAIProvider = Depends(get_ai_chat_provider),
+):
+    return await chat_provider.discover_available_models()
 
 
 @router.post(
@@ -22,139 +407,140 @@ def get_current_user_id(x_passenger_id: Optional[str] = Header(None)) -> str:
     response_model=AssistantChatResponse,
     status_code=status.HTTP_200_OK,
     summary="Chat with AI Railway Assistant",
-    description="Conversational assistant conditioned on verified railway records. Zero hallucination guarantee.",
+    description="Conversational assistant powered by local Ollama or OpenRouter LLM and grounded strictly on verified railway records.",
 )
 async def chat_with_assistant(
     payload: AssistantChatRequest,
-    user_id: str = Depends(get_current_user_id),
+    request: Request,
+    current_user: Optional[UserResponse] = Depends(get_optional_current_user),
+    x_passenger_id: Optional[str] = Header(None),
     repo: JourneyRepository = Depends(get_journey_repository),
     provider: BaseRailwayProvider = Depends(get_railway_provider),
+    dest_provider: BaseDestinationProvider = Depends(get_destination_provider),
+    chat_provider: BaseAIProvider = Depends(get_ai_chat_provider),
 ) -> AssistantChatResponse:
+    _enforce_rate_limit(request)
     now_utc = datetime.now(timezone.utc).isoformat()
-    q = payload.message.lower().strip()
 
-    # 1. Resolve train from query or user's active journey
-    train_match = re.search(r"\b(\d{5})\b", payload.message)
-    target_train_number = train_match.group(1) if train_match else "12951"
+    (
+        train,
+        _,
+        live_status,
+        matched_station,
+        destination_info,
+        active_journey,
+        verified_facts,
+        tools_called,
+    ) = await _gather_grounded_context(payload, current_user, x_passenger_id, repo, provider, dest_provider)
 
-    # Query train from provider
-    train = await provider.get_train_by_number(target_train_number)
-    train_name = train.train_name if train else "Mumbai Tejas Rajdhani Express"
-    train_origin = train.origin_station_code if train else "MMCT"
-    train_dest = train.destination_station_code if train else "NDLS"
-
-    # 2. Query live telemetry from provider
-    live_status = await provider.get_live_train_status(target_train_number, "2026-12-01")
-    has_live_data = live_status is not None
-
-    delay_str = f"{live_status['current_delay_minutes']} minutes" if has_live_data else "Telemetry Unavailable"
-    next_station_str = (
-        f"{live_status['next_station_name']} ({live_status['next_station_code']})"
-        if has_live_data
-        else "Check Railway Station Display"
+    llm_reply, model_used, err_reason = await chat_provider.complete_chat(
+        user_message=payload.message,
+        history=payload.conversation_history,
+        verified_facts=verified_facts,
+        language_code=payload.language_code,
     )
 
-    verified_facts: Dict[str, Any] = {
-        "train_number": target_train_number,
-        "train_name": train_name,
-        "origin": train_origin,
-        "destination": train_dest,
-        "current_delay": delay_str,
-        "next_station": next_station_str,
-        "live_telemetry_available": has_live_data,
-        "emergency_railway": "139 (RailMadad)",
-        "emergency_police": "112",
-        "coach": "B4",
-        "berth": "34 (Side Lower)",
-    }
-
-    tools_called = ["get_verified_train_status", "get_emergency_directory"]
-
-    # 3. If OpenRouter API Key is configured, make real LLM call
-    if settings.OPENROUTER_API_KEY:
-        system_prompt = (
-            "You are RailGuard Assistant, an AI railway assistant for Indian Railways. "
-            "CRITICAL POLICY: NEVER invent or hallucinate train status, delays, platform numbers, or emergency numbers. "
-            f"Here are the ground-truth verified facts: {verified_facts}. "
-            "Only answer using these verified facts. If live telemetry is unavailable, explicitly state that live running status is unavailable from authorized feeds. "
-            "Never invent a location or delay."
+    if llm_reply:
+        return AssistantChatResponse(
+            response=llm_reply,
+            model_used=model_used,
+            provider_id=chat_provider.provider_id,
+            used_external_llm=chat_provider.is_external,
+            used_local_llm=not chat_provider.is_external,
+            fallback_reason=None,
+            tools_called=tools_called,
+            verified_facts_used=verified_facts,
+            timestamp_utc=now_utc,
         )
 
-        messages = [
-            {"role": "system", "content": system_prompt},
-            *[{"role": m.role, "content": m.content} for m in payload.conversation_history[-4:]],
-            {"role": "user", "content": payload.message},
-        ]
-
-        try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                res = await client.post(
-                    "https://openrouter.ai/api/v1/chat/completions",
-                    headers={
-                        "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "model": settings.AI_PRIMARY_MODEL,
-                        "messages": messages,
-                        "temperature": 0.2,
-                    },
-                )
-                if res.status_code == 200:
-                    ai_text = res.json()["choices"][0]["message"]["content"]
-                    return AssistantChatResponse(
-                        response=ai_text,
-                        model_used=settings.AI_PRIMARY_MODEL,
-                        tools_called=tools_called,
-                        verified_facts_used=verified_facts,
-                        timestamp_utc=now_utc,
-                    )
-        except Exception:
-            pass  # Fall through to grounded generator
-
-    # 4. Grounded zero-hallucination deterministic generator
-    if "delay" in q or "late" in q:
-        if has_live_data:
-            resp = (
-                f"Train {verified_facts['train_name']} ({verified_facts['train_number']}) is currently running with "
-                f"an authorized delay of {verified_facts['current_delay']}. The next halt is {verified_facts['next_station']}."
-            )
-        else:
-            resp = (
-                f"Live running status for Train {verified_facts['train_number']} ({verified_facts['train_name']}) is "
-                f"currently unavailable from authorized railway telemetry feeds. Please consult station announcements or NTES."
-            )
-    elif "emergency" in q or "police" in q or "help" in q:
-        resp = (
-            f"For immediate assistance, call Indian Railways RailMadad at {verified_facts['emergency_railway']} "
-            f"or National Police Emergency at {verified_facts['emergency_police']}. You can also activate Emergency Mode from the top navigation."
-        )
-    elif "seat" in q or "berth" in q or "coach" in q:
-        resp = (
-            f"According to your ticket records, your assigned accommodation is Coach {verified_facts['coach']}, "
-            f"Berth {verified_facts['berth']}. If someone is occupying your seat, please open the Seat Dispute workflow to request TTE assistance without confrontation."
-        )
-    elif "destination" in q or "reach" in q or "time" in q:
-        if has_live_data:
-            resp = (
-                f"You are heading towards {verified_facts['destination']}. With the current {verified_facts['current_delay']} delay, "
-                f"destination wake-up alarms are actively armed."
-            )
-        else:
-            resp = (
-                f"You are heading towards {verified_facts['destination']} on Train {verified_facts['train_number']}. "
-                f"Live telemetry is currently unavailable; destination wake-up alarms remain armed to scheduled timetable."
-            )
-    else:
-        resp = (
-            f"Hello! I am your RailGuard Assistant for train {verified_facts['train_number']} ({verified_facts['train_name']}). "
-            f"You can ask me about train delay, upcoming halts, coach/berth details, or emergency assistance."
-        )
-
+    grounded = _deterministic_grounded_reply(
+        payload.message,
+        verified_facts.get("train_number"),
+        train,
+        live_status,
+        matched_station,
+        destination_info,
+        active_journey,
+        verified_facts,
+    )
     return AssistantChatResponse(
-        response=resp,
-        model_used=f"{settings.AI_PRIMARY_MODEL} (grounded_engine)",
+        response=grounded,
+        model_used="railguard_verified_grounding_engine",
+        provider_id="railguard_verified_grounding_engine",
+        used_external_llm=False,
+        used_local_llm=False,
+        fallback_reason=err_reason,
         tools_called=tools_called,
         verified_facts_used=verified_facts,
         timestamp_utc=now_utc,
     )
+
+
+@router.post(
+    "/chat/stream",
+    summary="Stream grounded AI Assistant reply via SSE",
+)
+async def stream_chat_with_assistant(
+    payload: AssistantChatRequest,
+    request: Request,
+    current_user: Optional[UserResponse] = Depends(get_optional_current_user),
+    x_passenger_id: Optional[str] = Header(None),
+    repo: JourneyRepository = Depends(get_journey_repository),
+    provider: BaseRailwayProvider = Depends(get_railway_provider),
+    dest_provider: BaseDestinationProvider = Depends(get_destination_provider),
+    chat_provider: BaseAIProvider = Depends(get_ai_chat_provider),
+):
+    _enforce_rate_limit(request)
+
+    (
+        train,
+        _,
+        live_status,
+        matched_station,
+        destination_info,
+        active_journey,
+        verified_facts,
+        tools_called,
+    ) = await _gather_grounded_context(payload, current_user, x_passenger_id, repo, provider, dest_provider)
+
+    async def event_stream():
+        using_llm = chat_provider.is_configured
+        meta_event = {
+            "type": "meta",
+            "tools_called": tools_called,
+            "model_used": chat_provider.active_model if using_llm else "railguard_verified_grounding_engine",
+            "provider_id": chat_provider.provider_id if using_llm else "railguard_verified_grounding_engine",
+            "used_external_llm": chat_provider.is_external if using_llm else False,
+            "used_local_llm": (not chat_provider.is_external) if using_llm else False,
+        }
+        yield f"data: {json.dumps(meta_event)}\n\n"
+
+        fallback_reason: Optional[str] = None
+        if using_llm:
+            try:
+                async for delta in chat_provider.stream_chat(
+                    user_message=payload.message,
+                    history=payload.conversation_history,
+                    verified_facts=verified_facts,
+                    language_code=payload.language_code,
+                ):
+                    yield f"data: {json.dumps({'type': 'delta', 'content': delta})}\n\n"
+                yield f"data: {json.dumps({'type': 'done', 'used_external_llm': chat_provider.is_external, 'used_local_llm': not chat_provider.is_external, 'provider_id': chat_provider.provider_id, 'model_used': chat_provider.active_model})}\n\n"
+                return
+            except Exception as exc:
+                fallback_reason = str(exc)
+
+        fallback_text = _deterministic_grounded_reply(
+            payload.message,
+            verified_facts.get("train_number"),
+            train,
+            live_status,
+            matched_station,
+            destination_info,
+            active_journey,
+            verified_facts,
+        )
+        yield f"data: {json.dumps({'type': 'fallback', 'response': fallback_text, 'provider_id': 'railguard_verified_grounding_engine', 'model_used': 'railguard_verified_grounding_engine', 'fallback_reason': fallback_reason})}\n\n"
+        yield f"data: {json.dumps({'type': 'done', 'used_external_llm': False, 'used_local_llm': False, 'provider_id': 'railguard_verified_grounding_engine', 'model_used': 'railguard_verified_grounding_engine'})}\n\n"
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")

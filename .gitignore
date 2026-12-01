@@ -25,7 +25,9 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+/lib/
+services/*/lib/
+!apps/web/lib/
 lib64/
 parts/
 sdist/
@@ -64,6 +66,11 @@ captures/
 *.jks
 google-services.json
 GoogleService-Info.plist
+
+# Local AI & Speech Models (ignored so large binaries/weights stay out of Git)
+models/
+*.onnx
+*.onnx.json
 
 # IDE & OS
 .vscode/

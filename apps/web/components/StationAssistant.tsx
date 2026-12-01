@@ -2,72 +2,80 @@
 
 import React, { useState, useEffect } from "react";
 import {
-  MapPin,
   Accessibility,
   Coffee,
-  Briefcase,
-  HelpCircle,
   Navigation,
   Compass,
   CheckCircle2,
   Search,
   ShieldCheck,
-  Building2,
-  AlertCircle,
-  PhoneCall,
   Loader2,
+  Train,
+  MapPin,
+  ExternalLink,
 } from "lucide-react";
 import { Card } from "./ui/Card";
-import { Button } from "./ui/Button";
 import { ProvenanceBadge } from "./ui/Badge";
-import { searchStations, getStationFacilities, Station, StationFacilitiesResponse } from "@/lib/api";
+import { MediaImage } from "./ui/MediaImage";
+import {
+  searchStations,
+  getStationFacilities,
+  exploreDestination,
+  Station,
+  StationFacilitiesResponse,
+  MediaAttribution,
+} from "@/lib/api";
 
 interface StationAssistantProps {
   stationCode?: string;
+  onExploreDestination?: (stationCode: string) => void;
 }
 
-export function StationAssistant({ stationCode = "NDLS" }: StationAssistantProps) {
-  const [activeTab, setActiveTab] = useState<"platform" | "amenities" | "accessibility">("platform");
+export function StationAssistant({
+  stationCode = "NDLS",
+  onExploreDestination,
+}: StationAssistantProps) {
+  const [activeTab, setActiveTab] = useState<"platform" | "amenities" | "accessibility">("amenities");
   const [currentCode, setCurrentCode] = useState(stationCode);
   const [searchInput, setSearchInput] = useState("");
   const [suggestions, setSuggestions] = useState<Station[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [facilities, setFacilities] = useState<StationFacilitiesResponse | null>(null);
+  const [stationPhoto, setStationPhoto] = useState<MediaAttribution | null>(null);
   const [isLoadingFacilities, setIsLoadingFacilities] = useState(false);
 
   useEffect(() => {
+    setCurrentCode(stationCode);
+  }, [stationCode]);
+
+  useEffect(() => {
+    let cancelled = false;
     async function fetchFac() {
       setIsLoadingFacilities(true);
       try {
-        const res = await getStationFacilities(currentCode);
-        setFacilities(res);
+        const [res, dest] = await Promise.all([
+          getStationFacilities(currentCode),
+          exploreDestination(currentCode).catch(() => null),
+        ]);
+        if (!cancelled) {
+          setFacilities(res);
+          setStationPhoto(dest?.hero_image || null);
+        }
       } catch {
-        // Fallback default
-        setFacilities({
-          station_code: currentCode,
-          station_name: currentCode === "NDLS" ? "New Delhi Railway Station" : `${currentCode} Junction`,
-          platforms_count: currentCode === "NDLS" ? 16 : 8,
-          facilities: ["WiFi", "Executive Lounge", "Cloak Room", "Wheelchair", "Escalator"],
-          wheelchair_accessible: true,
-          medical_booth: true,
-          cloak_room: true,
-          food_plaza: true,
-          escalators_available: true,
-          coach_position_indicators: "Electronic overhead LED displays active on all platforms",
-          provenance: {
-            provider_id: "verified_indian_railways_schedule_provider",
-            retrieval_timestamp_utc: new Date().toISOString(),
-            freshness: "VERIFIED_SCHEDULE",
-            is_stale: false,
-            quality_score: 1.0,
-            environment: "production",
-          },
-        });
+        if (!cancelled) {
+          setFacilities(null);
+          setStationPhoto(null);
+        }
       } finally {
-        setIsLoadingFacilities(false);
+        if (!cancelled) {
+          setIsLoadingFacilities(false);
+        }
       }
     }
     fetchFac();
+    return () => {
+      cancelled = true;
+    };
   }, [currentCode]);
 
   const handleSearchStations = async (q: string) => {
@@ -79,7 +87,7 @@ export function StationAssistant({ stationCode = "NDLS" }: StationAssistantProps
     setIsSearching(true);
     try {
       const results = await searchStations(q.trim());
-      setSuggestions(results.slice(0, 5));
+      setSuggestions(results.slice(0, 6));
     } catch {
       setSuggestions([]);
     } finally {
@@ -95,202 +103,217 @@ export function StationAssistant({ stationCode = "NDLS" }: StationAssistantProps
 
   return (
     <div className="space-y-6">
-      {/* Header and Station Search Bar */}
-      <Card variant="elevated">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-bold text-blue-400 uppercase tracking-wider mb-1">
-              <Compass className="w-4 h-4 text-blue-400" />
-              <span>Smart Station Navigator</span>
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-              {facilities?.station_name || "New Delhi Railway Station"} ({currentCode})
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              {facilities?.platforms_count || 16} Platforms • Verified Amenities & Passenger Services
-            </p>
-          </div>
-
-          {/* Station Search Input */}
-          <div className="relative w-full lg:w-72">
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Search station (NDLS, BSB, MMCT)..."
-                value={searchInput}
-                onChange={(e) => handleSearchStations(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-slate-200 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-blue-500"
-              />
-              {isSearching && (
-                <Loader2 className="w-4 h-4 animate-spin text-blue-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+      {/* Header & Station Search Bar */}
+      <Card variant="accent" className="p-6 sm:p-8 space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-8 space-y-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-sky-700 uppercase tracking-wider">
+              <Compass className="w-4 h-4 text-sky-600" />
+              <span>Station Explorer & Passenger Services</span>
+              {facilities?.provenance && (
+                <ProvenanceBadge freshness={(facilities.provenance.freshness as any) || "VERIFIED_SCHEDULE"} />
               )}
             </div>
 
-            {/* Suggestions Dropdown */}
-            {suggestions.length > 0 && (
-              <div className="absolute left-0 right-0 mt-2 bg-white border border-slate-200 rounded-xl shadow-2xl p-1 z-50">
-                {suggestions.map((stn) => (
-                  <button
-                    key={stn.code}
-                    onClick={() => handleSelectStation(stn)}
-                    className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50 text-xs flex items-center justify-between transition-colors"
-                  >
-                    <span className="font-bold text-slate-900">{stn.name}</span>
-                    <span className="font-mono text-blue-300 font-bold">{stn.code}</span>
-                  </button>
-                ))}
+            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+              {facilities?.station_name || `${currentCode} Railway Station`} ({currentCode})
+            </h2>
+
+            <p className="text-xs sm:text-sm text-slate-600">
+              {facilities
+                ? `${facilities.platforms_count} Platforms • ${facilities.city || ""} ${facilities.state ? `(${facilities.state})` : ""} • Verified Amenities & Accessibility Directory`
+                : "Querying verified Indian Railways station directory..."}
+            </p>
+
+            {/* Quick Search Box */}
+            <div className="relative max-w-md pt-1">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search station by code or city (NDLS, MYS, MAS, BSB)..."
+                  value={searchInput}
+                  onChange={(e) => handleSearchStations(e.target.value)}
+                  className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-white border border-slate-300 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-500 shadow-xs"
+                />
+                {isSearching && (
+                  <Loader2 className="w-4 h-4 animate-spin text-sky-600 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                )}
               </div>
-            )}
+
+              {suggestions.length > 0 && (
+                <div className="absolute left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl py-1 z-40">
+                  {suggestions.map((stn) => (
+                    <button
+                      key={stn.code}
+                      onClick={() => handleSelectStation(stn)}
+                      className="w-full text-left px-3.5 py-2 hover:bg-sky-50 text-xs flex items-center justify-between transition-colors"
+                    >
+                      <span className="font-bold text-slate-900">
+                        {stn.name} <span className="font-normal text-slate-500">({stn.city})</span>
+                      </span>
+                      <span className="font-mono text-sky-600 font-bold">{stn.code}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="lg:col-span-4">
+            <MediaImage
+              media={stationPhoto}
+              fallbackType="destination"
+              title={facilities?.station_name || currentCode}
+              className="h-40 w-full"
+            />
           </div>
         </div>
 
-        {/* Tab switchers */}
-        <div className="flex items-center gap-1.5 p-1 mt-6 rounded-xl bg-white/90 border border-slate-200 text-xs font-semibold w-fit">
-          <button
-            onClick={() => setActiveTab("platform")}
-            className={`px-3 py-1.5 rounded-lg transition-all ${
-              activeTab === "platform"
-                ? "bg-blue-600 text-slate-900 shadow-md shadow-blue-600/30 font-bold"
-                : "text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            Coach Positioning
-          </button>
-          <button
-            onClick={() => setActiveTab("amenities")}
-            className={`px-3 py-1.5 rounded-lg transition-all ${
-              activeTab === "amenities"
-                ? "bg-blue-600 text-slate-900 shadow-md shadow-blue-600/30 font-bold"
-                : "text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            Amenities & Lounges
-          </button>
-          <button
-            onClick={() => setActiveTab("accessibility")}
-            className={`px-3 py-1.5 rounded-lg transition-all ${
-              activeTab === "accessibility"
-                ? "bg-blue-600 text-slate-900 shadow-md shadow-blue-600/30 font-bold"
-                : "text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            Accessibility
-          </button>
+        {/* Sub-tab switchers */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-sky-200/60">
+          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-white border border-slate-200 text-xs font-semibold">
+            <button
+              onClick={() => setActiveTab("amenities")}
+              className={`px-3 py-1.5 rounded-lg transition-all ${
+                activeTab === "amenities"
+                  ? "bg-sky-600 text-white shadow-xs font-bold"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Verified Amenities ({facilities?.amenities?.length || facilities?.facilities?.length || 0})
+            </button>
+            <button
+              onClick={() => setActiveTab("accessibility")}
+              className={`px-3 py-1.5 rounded-lg transition-all ${
+                activeTab === "accessibility"
+                  ? "bg-sky-600 text-white shadow-xs font-bold"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Accessibility
+            </button>
+            <button
+              onClick={() => setActiveTab("platform")}
+              className={`px-3 py-1.5 rounded-lg transition-all ${
+                activeTab === "platform"
+                  ? "bg-sky-600 text-white shadow-xs font-bold"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Platform Guidance
+            </button>
+          </div>
+
+          {onExploreDestination && (
+            <button
+              onClick={() => onExploreDestination(currentCode)}
+              className="text-xs font-bold text-orange-600 hover:text-orange-700 hover:underline inline-flex items-center gap-1"
+            >
+              Explore {facilities?.city || currentCode} Attractions <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </Card>
 
-      {/* Tab 1: Coach Positioning Guidance */}
-      {activeTab === "platform" && (
-        <Card variant="default" className="space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Navigation className="w-4 h-4 text-blue-400" /> Platform Coach Halt Positioning Guide
-            </h3>
-            <span className="text-xs text-amber-300 bg-amber-950/40 border border-amber-800/40 px-2.5 py-1 rounded-full font-medium w-fit">
-              Approximate Guide • Verify Overhead Displays
-            </span>
-          </div>
-
-          <div className="p-5 rounded-xl bg-[#0f172a] border border-blue-900/40 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <span className="text-xs font-bold text-blue-400 uppercase tracking-wider">Passenger Booked Coach: B4</span>
-                <p className="text-lg font-black text-slate-900 mt-0.5">Expected Platforms: Platform #1 / #2</p>
-                <p className="text-xs text-slate-500 mt-1">
-                  Walking Position: Coach B4 halts near <strong>Overhead Indicator Pillar #14</strong>.
-                </p>
-              </div>
-
-              <div className="px-4 py-2 rounded-xl bg-blue-600/20 border border-blue-500/30 text-blue-300 text-xs font-semibold text-center shrink-0">
-                Walking Time from Foot Overbridge: ~2 Minutes
-              </div>
-            </div>
-
-            {/* Platform Track Visualization */}
-            <div className="pt-2">
-              <p className="text-[11px] font-bold text-slate-500 uppercase mb-2">Standard Rake Halt Order:</p>
-              <div className="flex gap-2 overflow-x-auto pb-2 text-xs font-mono scrollbar-thin">
-                {["ENG", "EOG", "H1", "A1", "A2", "B1", "B2", "B3", "B4 (YOU)", "B5", "B6", "PC", "B7", "B8"].map((c) => (
-                  <div
-                    key={c}
-                    className={`px-3 py-2 rounded-lg border font-bold shrink-0 text-center ${
-                      c.includes("YOU")
-                        ? "bg-blue-600 text-slate-900 border-blue-400 shadow-md shadow-blue-600/30"
-                        : "bg-slate-50 border-slate-200 text-slate-600"
-                    }`}
-                  >
-                    {c}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </Card>
-      )}
-
-      {/* Tab 2: Amenities */}
-      {activeTab === "amenities" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Card variant="default" className="space-y-2">
-            <div className="flex items-center gap-2 text-blue-400 font-bold text-sm">
-              <Coffee className="w-4 h-4" /> IRCTC Executive Lounge
-            </div>
-            <p className="text-xs text-slate-500">Location: Platform 1 Main Concourse (24x7 open)</p>
-            <p className="text-xs text-slate-600">Buffet dining, reclining chairs, high-speed WiFi and luggage lockers.</p>
-          </Card>
-
-          <Card variant="default" className="space-y-2">
-            <div className="flex items-center gap-2 text-purple-400 font-bold text-sm">
-              <Briefcase className="w-4 h-4" /> 24x7 Verified Cloak Room
-            </div>
-            <p className="text-xs text-slate-500">Location: Platform 1 near Exit Gate 2</p>
-            <p className="text-xs text-slate-600">Safe luggage depository for ticket holders (₹30 per item / 24h).</p>
-          </Card>
-
-          <Card variant="default" className="space-y-2">
-            <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
-              <ShieldCheck className="w-4 h-4" /> First-Aid & Medical Booth
-            </div>
-            <p className="text-xs text-slate-500">Location: Concourse Central Island</p>
-            <p className="text-xs text-slate-600">Emergency medical attendants and emergency stretcher availability.</p>
-          </Card>
-
-          <Card variant="default" className="space-y-2">
-            <div className="flex items-center gap-2 text-amber-400 font-bold text-sm">
-              <PhoneCall className="w-4 h-4" /> RPF / GRP Assistance Post
-            </div>
-            <p className="text-xs text-slate-500">Location: Near Entrance Portico</p>
-            <p className="text-xs text-slate-600">24x7 Railway Protection Force passenger safety station.</p>
-          </Card>
+      {isLoadingFacilities ? (
+        <div className="py-12 flex justify-center">
+          <Loader2 className="w-7 h-7 animate-spin text-sky-600" />
         </div>
-      )}
-
-      {/* Tab 3: Accessibility */}
-      {activeTab === "accessibility" && (
-        <Card variant="default" className="space-y-4">
-          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <Accessibility className="w-4 h-4 text-emerald-400" /> Station Accessibility Features
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-600">
-            <div className="p-3.5 rounded-xl bg-slate-50/60 border border-slate-200/60 flex items-center gap-3">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Wheelchair Ramps available at all designated passenger entries.</span>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50/60 border border-slate-200/60 flex items-center gap-3">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Escalators operating on all major connecting foot overbridges.</span>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50/60 border border-slate-200/60 flex items-center gap-3">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Tactile paver tiles installed for visually impaired passengers.</span>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50/60 border border-slate-200/60 flex items-center gap-3">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Free battery-operated buggy service for senior citizens on concourse.</span>
-            </div>
-          </div>
+      ) : !facilities ? (
+        <Card className="p-8 text-center text-xs text-slate-500">
+          Verified station facility details could not be loaded for {currentCode}. Try searching another major terminal.
         </Card>
+      ) : (
+        <>
+          {/* Tab 1: Amenities */}
+          {activeTab === "amenities" && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {(facilities.amenities || []).map((item, idx) => (
+                <Card key={idx} className="p-5 space-y-2">
+                  <div className="flex items-center gap-2 text-sky-700 font-bold text-sm">
+                    <Coffee className="w-4 h-4 text-sky-600 shrink-0" />
+                    <span>{item.name}</span>
+                  </div>
+                  <p className="text-xs text-slate-600 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span>{item.location}</span>
+                  </p>
+                  <p className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md w-fit">
+                    {item.operating_hours}
+                  </p>
+                </Card>
+              ))}
+            </div>
+          )}
+
+          {/* Tab 2: Accessibility */}
+          {activeTab === "accessibility" && (
+            <Card className="p-6 space-y-4">
+              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Accessibility className="w-5 h-5 text-emerald-600" /> Station Accessibility Features
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-700">
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
+                  <CheckCircle2
+                    className={`w-4 h-4 shrink-0 ${
+                      facilities.wheelchair_accessible ? "text-emerald-600" : "text-slate-400"
+                    }`}
+                  />
+                  <span>
+                    Wheelchair Assistance & Ramps:{" "}
+                    <strong>{facilities.wheelchair_accessible ? "Listed Available" : "Check Station Office"}</strong>
+                  </span>
+                </div>
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
+                  <CheckCircle2
+                    className={`w-4 h-4 shrink-0 ${
+                      facilities.escalators_available ? "text-emerald-600" : "text-slate-400"
+                    }`}
+                  />
+                  <span>
+                    Escalators / Concourse Lifts:{" "}
+                    <strong>{facilities.escalators_available ? "Available" : "Check Platform Displays"}</strong>
+                  </span>
+                </div>
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3 sm:col-span-2">
+                  <ShieldCheck className="w-4 h-4 text-sky-600 shrink-0" />
+                  <span>
+                    {facilities.accessibility?.divyangjan_support ||
+                      "Request Divyangjan assistance at the Station Master office or via RailMadad 139."}
+                  </span>
+                </div>
+              </div>
+            </Card>
+          )}
+
+          {/* Tab 3: Coach Positioning & Platform Info */}
+          {activeTab === "platform" && (
+            <Card className="p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Navigation className="w-4 h-4 text-sky-600" /> Platform Coach Indicator Guidance
+                </h3>
+                <span className="text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1 rounded-full font-semibold w-fit">
+                  Always Verify Electronic Platform Boards
+                </span>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-sky-50/70 border border-sky-200 space-y-3 text-xs text-slate-700">
+                <div className="flex items-center gap-2 font-bold text-sky-900 text-sm">
+                  <Train className="w-4 h-4 text-sky-600" />
+                  <span>
+                    {facilities.station_name} ({facilities.station_code}) — {facilities.platforms_count} Active Platform(s)
+                  </span>
+                </div>
+                <p className="leading-relaxed">{facilities.coach_position_indicators}</p>
+                {facilities.coach_positioning_guide && (
+                  <p className="text-slate-600 leading-relaxed">{facilities.coach_positioning_guide}</p>
+                )}
+              </div>
+            </Card>
+          )}
+        </>
       )}
     </div>
   );

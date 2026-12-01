@@ -44,3 +44,23 @@ class TrainSearchResponse(BaseModel):
     total: int
     query: str
     results: List[Train]
+
+
+class TrainDiscoverItem(Train):
+    departure_time: Optional[str] = None
+    arrival_time: Optional[str] = None
+    duration_minutes: Optional[int] = None
+    duration_label: Optional[str] = None
+    boarding_station_code: str
+    boarding_station_name: Optional[str] = None
+    alighting_station_code: str
+    alighting_station_name: Optional[str] = None
+    segment_distance_km: Optional[float] = None
+    halts_count: int = 0
+    available_categories: List[str] = Field(default_factory=list)
+
+
+class TrainDiscoverResponse(BaseModel):
+    total: int
+    categories: List[str] = Field(default_factory=list)
+    results: List[TrainDiscoverItem]

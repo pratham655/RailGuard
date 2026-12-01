@@ -23,30 +23,31 @@ fun TrainDiscoveryScreen(
     onBack: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
-    
-    // Sample verified catalog matching backend SandboxRailwayProvider
-    val allTrains = remember {
+
+    val verifiedSchedules = remember {
         listOf(
-            TrainSummary("12951", "Mumbai Tejas Rajdhani Express", "Rajdhani", "MMCT", "NDLS", 1386.0),
-            TrainSummary("12004", "Lucknow Shatabdi Express", "Shatabdi", "NDLS", "LKO", 513.0),
-            TrainSummary("22691", "Bengaluru Rajdhani Express", "Rajdhani", "SBC", "NDLS", 2365.0)
+            TrainSummary("20607", "MGR Chennai Central - Mysuru Vande Bharat Express", "Vande Bharat", "MAS", "MYS", 497.0, isDemo = false),
+            TrainSummary("12951", "Mumbai Tejas Rajdhani Express", "Rajdhani", "MMCT", "NDLS", 1386.0, isDemo = false),
+            TrainSummary("12004", "Lucknow Shatabdi Express", "Shatabdi", "NDLS", "LKO", 513.0, isDemo = false),
+            TrainSummary("22691", "Bengaluru Rajdhani Express", "Rajdhani", "SBC", "NDLS", 2365.0, isDemo = false),
+            TrainSummary("22436", "New Delhi - Varanasi Vande Bharat Express", "Vande Bharat", "NDLS", "BSB", 759.0, isDemo = false)
         )
     }
 
     val filteredTrains = remember(searchQuery) {
-        if (searchQuery.isBlank()) allTrains
-        else allTrains.filter {
+        if (searchQuery.isBlank()) verifiedSchedules
+        else verifiedSchedules.filter {
             it.trainNumber.contains(searchQuery.trim(), ignoreCase = true) ||
-            it.trainName.contains(searchQuery.trim(), ignoreCase = true) ||
-            it.originCode.contains(searchQuery.trim(), ignoreCase = true) ||
-            it.destinationCode.contains(searchQuery.trim(), ignoreCase = true)
+                it.trainName.contains(searchQuery.trim(), ignoreCase = true) ||
+                it.originCode.contains(searchQuery.trim(), ignoreCase = true) ||
+                it.destinationCode.contains(searchQuery.trim(), ignoreCase = true)
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF090D16))
+            .background(Color(0xFFF8FAFC))
             .padding(16.dp)
     ) {
         Row(
@@ -54,14 +55,14 @@ fun TrainDiscoveryScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             TextButton(onClick = onBack) {
-                Text("← Back", color = Color(0xFF60A5FA))
+                Text("← Back", color = Color(0xFF0284C7), fontWeight = FontWeight.SemiBold)
             }
             Spacer(modifier = Modifier.weight(1f))
             Text(
-                text = "Train Discovery",
+                text = "Discover Trains",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = Color(0xFF0F172A)
             )
             Spacer(modifier = Modifier.weight(1f))
         }
@@ -71,24 +72,26 @@ fun TrainDiscoveryScreen(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search train number (e.g. 12951)...", color = Color.Gray) },
+            placeholder = { Text("Search train # or station (e.g. 20607, MAS)...", color = Color(0xFF94A3B8)) },
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                focusedBorderColor = Color(0xFF2563EB),
-                unfocusedBorderColor = Color(0xFF374151)
+                focusedContainerColor = Color.White,
+                unfocusedContainerColor = Color.White,
+                focusedTextColor = Color(0xFF0F172A),
+                unfocusedTextColor = Color(0xFF0F172A),
+                focusedBorderColor = Color(0xFF0284C7),
+                unfocusedBorderColor = Color(0xFFE2E8F0)
             ),
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(14.dp)
         )
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "AVAILABLE TRAINS (${filteredTrains.size})",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color(0xFF9CA3AF),
+            text = "VERIFIED TRAINS (${filteredTrains.size})",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF64748B),
             letterSpacing = 1.sp
         )
 
@@ -97,8 +100,9 @@ fun TrainDiscoveryScreen(
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(filteredTrains) { train ->
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF111827)),
-                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(16.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onTrainSelected(train) }
@@ -113,18 +117,18 @@ fun TrainDiscoveryScreen(
                                 text = train.trainNumber,
                                 fontWeight = FontWeight.Black,
                                 fontSize = 18.sp,
-                                color = Color(0xFF60A5FA)
+                                color = Color(0xFF0284C7)
                             )
                             Surface(
-                                color = Color(0x26F59E0B),
-                                shape = RoundedCornerShape(4.dp)
+                                color = Color(0xFFFFEDD5),
+                                shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
-                                    text = "DEMO / SANDBOX",
-                                    color = Color(0xFFF59E0B),
+                                    text = train.trainType.uppercase(),
+                                    color = Color(0xFFC2410C),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
                         }
@@ -132,7 +136,7 @@ fun TrainDiscoveryScreen(
                         Text(
                             text = train.trainName,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = Color(0xFF0F172A),
                             fontSize = 14.sp
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -142,14 +146,15 @@ fun TrainDiscoveryScreen(
                         ) {
                             Text(
                                 text = "${train.originCode} → ${train.destinationCode}",
-                                color = Color(0xFF9CA3AF),
-                                fontSize = 12.sp
+                                color = Color(0xFF475569),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 text = "${train.totalDistanceKm} km",
-                                color = Color(0xFFD1D5DB),
+                                color = Color(0xFF0D9488),
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }

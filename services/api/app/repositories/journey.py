@@ -69,6 +69,22 @@ class JourneyRepository:
                 results.append(Journey(**item))
         return results
 
+    async def delete_by_id(self, journey_id: str, user_id: str) -> bool:
+        deleted = False
+        if db_manager.is_connected and db_manager.db is not None:
+            try:
+                res = await db_manager.db.journeys.delete_one({"journey_id": journey_id, "user_id": user_id})
+                if res.deleted_count > 0:
+                    deleted = True
+            except Exception as exc:
+                logger.warning("MongoDB delete error (%s)", exc)
+
+        item = self._fallback_store.get(journey_id)
+        if item and item.get("user_id") == user_id:
+            del self._fallback_store[journey_id]
+            deleted = True
+        return deleted
+
 
 journey_repo = JourneyRepository()
 

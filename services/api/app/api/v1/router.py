@@ -2,12 +2,15 @@ from fastapi import APIRouter
 from app.api.v1.endpoints import (
     assistance,
     assistant,
+    auth,
     coach,
+    destinations,
     emergency,
     family,
     health,
     journeys,
     languages,
+    media,
     stations,
     tracking,
     trains,
@@ -17,9 +20,12 @@ from app.api.v1.endpoints import (
 api_v1_router = APIRouter()
 
 api_v1_router.include_router(health.router, tags=["Health & Diagnostics"])
+api_v1_router.include_router(auth.router, prefix="/auth", tags=["Customer Authentication & Profiles"])
 api_v1_router.include_router(languages.router, prefix="/languages", tags=["Multilingual & Languages"])
 api_v1_router.include_router(trains.router, prefix="/trains", tags=["Trains"])
 api_v1_router.include_router(stations.router, prefix="/stations", tags=["Stations"])
+api_v1_router.include_router(destinations.router, prefix="/destinations", tags=["Destination Discovery & Media"])
+api_v1_router.include_router(media.router, prefix="/media", tags=["Centralized Railway Photography & Gallery"])
 api_v1_router.include_router(journeys.router, prefix="/journeys", tags=["Journeys & Guardian"])
 api_v1_router.include_router(tracking.router, prefix="/tracking", tags=["Live Tracking & Dynamic Alerts"])
 api_v1_router.include_router(emergency.router, prefix="/emergency", tags=["Emergency & Safety"])

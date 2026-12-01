@@ -94,6 +94,15 @@ class DatabaseManager:
             # Journey indexes
             await self.db.journeys.create_index([("journey_id", 1)], unique=True)
             await self.db.journeys.create_index([("user_id", 1), ("is_active", 1)])
+
+            # User & Auth indexes
+            await self.db.users.create_index("user_id", unique=True)
+            await self.db.users.create_index("normalized_email", unique=True)
+            await self.db.users.create_index("google_sub", sparse=True)
+            await self.db.user_sessions.create_index("session_id", unique=True)
+            await self.db.user_sessions.create_index("refresh_token_hash")
+            await self.db.user_sessions.create_index([("user_id", 1), ("is_revoked", 1)])
+            await self.db.password_resets.create_index("reset_token_hash", unique=True)
             logger.info("MongoDB domain indexes verified")
         except Exception as exc:
             logger.warning("Could not build all MongoDB indexes: %s", exc)

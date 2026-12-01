@@ -17,6 +17,7 @@ import {
   Train,
   Crosshair,
 } from "lucide-react";
+import { PhotographicHero } from "./ui/PhotographicHero";
 
 interface CoachExplorerProps {
   coachNumber?: string;
@@ -241,29 +242,37 @@ export function CoachExplorer({
 
   return (
     <div className="space-y-6">
+      <PhotographicHero
+        section="coach"
+        compact
+        eyebrow="LHB & ICF Rolling Stock"
+        title="Explore Coach Cabins, Berths & Safety Exits"
+        subtitle="Visual 3D coach inspection and accessible 2D berth orientation chart for Indian Railways accommodations."
+      />
+
       {/* Header and Controls */}
-      <div className="p-6 rounded-2xl bg-gradient-to-br from-[#11192e] to-[#0c1220] border border-blue-900/30 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-6 rounded-2xl bg-gradient-to-br from-sky-50 via-white to-teal-50/70 border border-sky-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-blue-400 uppercase tracking-wider mb-1">
-            <Layers className="w-4 h-4" />
-            <span>Interactive 3D Train & Coach Explorer</span>
+          <div className="flex items-center gap-2 text-xs font-bold text-sky-700 uppercase tracking-wider mb-1">
+            <Layers className="w-4 h-4 text-sky-600" />
+            <span>Interactive 3D Train & Coach Explorer • Schematic Diagram</span>
           </div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight">
             Coach {selectedCoach} • LHB AC 3-Tier
           </h2>
-          <p className="text-xs text-gray-400 mt-1">
-            Your Booked Accommodation: <strong className="text-blue-300 font-mono">Coach {coachNumber}, Berth {myBerthNumber} ({activeBerthInfo.type})</strong>
+          <p className="text-xs text-slate-600 mt-1">
+            Assigned / Selected Accommodation: <strong className="text-sky-700 font-mono">Coach {coachNumber}, Berth {myBerthNumber} ({activeBerthInfo.type})</strong>
           </p>
         </div>
 
         {/* 3-Way Mode Switcher: Exterior 3D, Interior 3D, Accessible 2D */}
-        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold">
+        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold">
           <button
             onClick={() => setViewMode("EXTERIOR")}
             className={`px-3 py-1.5 rounded-lg transition-all ${
               viewMode === "EXTERIOR"
-                ? "bg-blue-600 text-slate-900 shadow-md shadow-blue-600/30"
-                : "text-gray-400 hover:text-slate-900"
+                ? "bg-sky-600 text-white shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
             }`}
           >
             Exterior 3D Rake
@@ -272,8 +281,8 @@ export function CoachExplorer({
             onClick={() => setViewMode("INTERIOR")}
             className={`px-3 py-1.5 rounded-lg transition-all ${
               viewMode === "INTERIOR"
-                ? "bg-blue-600 text-slate-900 shadow-md shadow-blue-600/30"
-                : "text-gray-400 hover:text-slate-900"
+                ? "bg-sky-600 text-white shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
             }`}
           >
             Interior 3D Coach
@@ -282,8 +291,8 @@ export function CoachExplorer({
             onClick={() => setViewMode("2D")}
             className={`px-3 py-1.5 rounded-lg transition-all ${
               viewMode === "2D"
-                ? "bg-blue-600 text-slate-900 shadow-md shadow-blue-600/30"
-                : "text-gray-400 hover:text-slate-900"
+                ? "bg-sky-600 text-white shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
             }`}
           >
             Accessible 2D Map
@@ -293,17 +302,17 @@ export function CoachExplorer({
 
       {/* Main 3D Canvas Visualizer Area */}
       {viewMode !== "2D" ? (
-        <div className="p-6 rounded-2xl bg-[#090e1a] border border-blue-900/40 shadow-2xl space-y-4">
+        <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
           {/* Coach Rake Sequence Selector (For Exterior View) */}
           {viewMode === "EXTERIOR" && (
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs text-gray-400">
-                <span className="font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                  <Train className="w-3.5 h-3.5 text-blue-400" /> Train Formation Rake Sequence
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span className="font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                  <Train className="w-3.5 h-3.5 text-sky-600" /> Train Formation Rake Sequence (Schematic)
                 </span>
                 <span>Tap any coach to inspect</span>
               </div>
-              <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-thin">
+              <div className="flex items-center gap-2 overflow-x-auto pb-2">
                 {coachSequence.map((c) => {
                   const isBooked = c.code === coachNumber;
                   const isSelected = c.code === selectedCoach;
@@ -313,15 +322,15 @@ export function CoachExplorer({
                       onClick={() => setSelectedCoach(c.code)}
                       className={`px-3 py-2 rounded-xl text-xs font-mono font-bold shrink-0 transition-all border ${
                         isBooked
-                          ? "bg-blue-600 text-slate-900 border-blue-400 shadow-md shadow-blue-600/40 scale-105"
+                          ? "bg-sky-600 text-white border-sky-600 shadow-sm scale-105"
                           : isSelected
-                          ? "bg-gray-800 text-slate-900 border-blue-500"
-                          : "bg-slate-50 text-gray-300 border-slate-200 hover:bg-gray-800"
+                          ? "bg-sky-50 text-sky-800 border-sky-400"
+                          : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                       }`}
                     >
                       <div>{c.code}</div>
-                      <div className="text-[9px] font-normal opacity-75">{c.type}</div>
-                      {isBooked && <div className="text-[8px] text-blue-200 mt-0.5">★ Booked</div>}
+                      <div className="text-[9px] font-normal opacity-80">{c.type}</div>
+                      {isBooked && <div className="text-[8px] text-sky-100 mt-0.5">★ Booked</div>}
                     </button>
                   );
                 })}
@@ -330,11 +339,11 @@ export function CoachExplorer({
           )}
 
           {/* Interactive 3D Projection Canvas */}
-          <div className="w-full h-80 bg-gradient-to-b from-[#131d33] to-[#090d17] rounded-xl border border-blue-800/30 relative flex flex-col items-center justify-center p-2 overflow-hidden">
-            <div className="absolute top-3 left-4 flex items-center gap-2 text-xs text-gray-400 z-10">
+          <div className="w-full h-80 bg-gradient-to-b from-slate-800 to-slate-900 rounded-xl border border-slate-300 relative flex flex-col items-center justify-center p-2 overflow-hidden">
+            <div className="absolute top-3 left-4 flex items-center gap-2 text-xs text-slate-300 z-10">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
               <span>
-                {viewMode === "EXTERIOR" ? "3D LHB Exterior Projection • Standard IR Livery" : "3D Cabin Cutaway • Draco 60 FPS"}
+                {viewMode === "EXTERIOR" ? "3D LHB Exterior Projection • Standard IR Livery" : "3D Cabin Cutaway • Schematic"}
               </span>
             </div>
 
@@ -362,22 +371,22 @@ export function CoachExplorer({
             <div className="absolute bottom-3 right-4 flex items-center gap-2 z-10">
               <button
                 onClick={() => setZoomLevel((z) => Math.min(z + 0.15, 1.8))}
-                className="p-1.5 rounded-lg bg-slate-50/80 hover:bg-gray-800 text-gray-300 hover:text-slate-900 border border-gray-700 text-xs flex items-center gap-1"
+                className="p-1.5 rounded-lg bg-white/90 hover:bg-white text-slate-700 border border-slate-200 text-xs flex items-center gap-1 shadow-xs"
                 title="Zoom In"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setZoomLevel((z) => Math.max(z - 0.15, 0.6))}
-                className="p-1.5 rounded-lg bg-slate-50/80 hover:bg-gray-800 text-gray-300 hover:text-slate-900 border border-gray-700 text-xs flex items-center gap-1"
+                className="p-1.5 rounded-lg bg-white/90 hover:bg-white text-slate-700 border border-slate-200 text-xs flex items-center gap-1 shadow-xs"
                 title="Zoom Out"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setIsAutoRotating((r) => !r)}
-                className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 ${
-                  isAutoRotating ? "bg-blue-600 text-slate-900 border-blue-400" : "bg-slate-50/80 text-gray-300 border-gray-700"
+                className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 shadow-xs ${
+                  isAutoRotating ? "bg-sky-600 text-white border-sky-600" : "bg-white/90 text-slate-700 border-slate-200"
                 }`}
                 title="Auto 360 Rotation"
               >
@@ -389,7 +398,7 @@ export function CoachExplorer({
                   setPitchAngle(15);
                   setZoomLevel(1.0);
                 }}
-                className="p-1.5 rounded-lg bg-slate-50/80 hover:bg-gray-800 text-gray-300 border border-gray-700 text-xs"
+                className="p-1.5 rounded-lg bg-white/90 hover:bg-white text-slate-700 border border-slate-200 text-xs shadow-xs"
               >
                 Reset View
               </button>
@@ -400,7 +409,7 @@ export function CoachExplorer({
               <div className="absolute top-3 right-4 z-10">
                 <button
                   onClick={() => setSelectedBerth(myBerthNumber)}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-slate-900 text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-blue-600/30"
+                  className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg"
                 >
                   <Crosshair className="w-3.5 h-3.5" /> Find My Berth {myBerthNumber}
                 </button>
@@ -408,18 +417,18 @@ export function CoachExplorer({
             )}
           </div>
 
-          <p className="text-[11px] text-gray-400 text-center">
-            DISCLAIMER: 3D model represents approximate LHB rake geometry. Actual train formation and platform halting orientation may vary.
+          <p className="text-[11px] text-slate-500 text-center">
+            SCHEMATIC ORIENTATION DIAGRAM: 3D view illustrates standard LHB coach geometry. Actual train coach order and platform halting direction may vary — verify on station displays.
           </p>
         </div>
       ) : (
         /* Accessible 2D Layout Grid Fallback */
-        <div className="p-6 rounded-2xl bg-slate-50/70 border border-slate-200 space-y-4">
-          <div className="flex items-center justify-between text-xs text-gray-400">
-            <span className="font-bold text-slate-900">Full Coach 72-Berth Layout Grid</span>
+        <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <span className="font-bold text-slate-900">Full Coach 72-Berth Layout Grid (Schematic)</span>
             <div className="flex items-center gap-3">
-              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-blue-600"></span> Your Berth</span>
-              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-gray-800 border border-gray-700"></span> Other Berth</span>
+              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-sky-600"></span> Highlighted Berth</span>
+              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-slate-100 border border-slate-300"></span> Other Berth</span>
             </div>
           </div>
 
@@ -430,10 +439,10 @@ export function CoachExplorer({
                 onClick={() => setSelectedBerth(b.number)}
                 className={`p-2.5 rounded-lg border font-mono font-bold transition-all ${
                   b.number === myBerthNumber
-                    ? "bg-blue-600 text-slate-900 border-blue-400 shadow-md shadow-blue-600/30 scale-105"
+                    ? "bg-sky-600 text-white border-sky-600 shadow-sm scale-105"
                     : selectedBerth === b.number
-                    ? "bg-gray-700 text-slate-900 border-gray-500"
-                    : "bg-gray-800/80 text-gray-300 border-gray-700/60 hover:bg-gray-700/60"
+                    ? "bg-sky-100 text-sky-900 border-sky-400"
+                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50"
                 }`}
               >
                 <div>{b.number}</div>
@@ -445,9 +454,9 @@ export function CoachExplorer({
       )}
 
       {/* Selected Coach or Berth Detail Card */}
-      <div className="p-5 rounded-xl bg-[#0e1628] border border-blue-900/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="text-xs font-bold text-blue-400 uppercase tracking-wider">
+          <span className="text-xs font-bold text-sky-600 uppercase tracking-wider">
             {viewMode === "EXTERIOR" ? `Inspecting Coach ${selectedCoach}` : `Inspecting Berth #${activeBerthInfo.number}`}
           </span>
           <h3 className="text-lg font-bold text-slate-900 mt-0.5">
@@ -455,20 +464,22 @@ export function CoachExplorer({
               ? `Coach ${selectedCoach} • LHB AC 3-Tier (72 Berths)`
               : `${activeBerthInfo.type} Berth • Cabin ${activeBerthInfo.cabin}`}
           </h3>
-          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-gray-300">
-            <span className="flex items-center gap-1 text-emerald-400"><Zap className="w-3.5 h-3.5" /> 220V Mobile Charging Socket</span>
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-600">
+            <span className="flex items-center gap-1 text-emerald-700 font-medium"><Zap className="w-3.5 h-3.5" /> 220V Mobile Charging Socket</span>
             <span>•</span>
-            <span className="text-gray-300">LHB Panoramic Window</span>
+            <span>LHB Panoramic Window</span>
             <span>•</span>
-            <span className="text-gray-300">Bio-Toilets at Both Ends</span>
+            <span>Washrooms at Both Ends</span>
+            <span>•</span>
+            <span>Emergency Exit Windows: Cabins 4 & 5</span>
           </div>
         </div>
 
         {((viewMode === "EXTERIOR" && selectedCoach === coachNumber) ||
           (viewMode !== "EXTERIOR" && activeBerthInfo.number === myBerthNumber)) && (
-          <div className="px-3 py-1.5 rounded-lg bg-blue-950/80 border border-blue-800/60 text-blue-300 text-xs font-semibold flex items-center gap-2 shrink-0">
-            <CheckCircle2 className="w-4 h-4 text-blue-400" />
-            <span>Assigned to Your Active Journey Ticket</span>
+          <div className="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200 text-sky-800 text-xs font-semibold flex items-center gap-2 shrink-0">
+            <CheckCircle2 className="w-4 h-4 text-sky-600" />
+            <span>Selected Berth Reference</span>
           </div>
         )}
       </div>

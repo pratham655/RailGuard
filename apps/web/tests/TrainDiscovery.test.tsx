@@ -42,7 +42,7 @@ describe("TrainDiscovery Component", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/MGR Chennai Central - Mysuru Vande Bharat Express/i)).toBeDefined();
-      expect(screen.getByText("Vande Bharat")).toBeDefined();
+      expect(screen.getAllByText("Vande Bharat").length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText(/497 km/i)).toBeDefined();
     });
   });
