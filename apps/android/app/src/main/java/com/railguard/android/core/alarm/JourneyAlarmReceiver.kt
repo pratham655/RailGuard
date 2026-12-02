@@ -10,7 +10,8 @@ import com.railguard.android.RailGuardApp
 /**
  * Executes safety-critical journey wake-up alarms.
  *
- * Fires vibration, sound and high-priority notification heads-up display.
+ * Checks Android 13+ POST_NOTIFICATIONS runtime permission and assigns distinct
+ * notification IDs per (journeyId, stage) so reminder stages never overwrite each other.
  */
 class JourneyAlarmReceiver : BroadcastReceiver() {
 
@@ -18,17 +19,27 @@ class JourneyAlarmReceiver : BroadcastReceiver() {
         val journeyId = intent.getStringExtra(AlarmScheduler.EXTRA_JOURNEY_ID) ?: return
         val stage = intent.getStringExtra(AlarmScheduler.EXTRA_STAGE) ?: "Destination Arrival"
 
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!PermissionAndBatteryHelper.hasPostNotificationsPermission(context)) {
+            return
+        }
+
+        val stageLabel = ReminderStage.fromKey(stage)?.displayTitle ?: stage
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
         val notification = NotificationCompat.Builder(context, RailGuardApp.GUARDIAN_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("RailGuard: Approaching Destination!")
-            .setContentText("Stage: $stage. Please prepare your luggage and verify your berth.")
+            .setContentText("Stage: $stageLabel. Please prepare your luggage and verify your berth.")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setAutoCancel(true)
             .build()
 
-        notificationManager.notify(journeyId.hashCode(), notification)
+        val notificationId = JourneyTimeCalculator.notificationIdFor(journeyId, stage)
+        try {
+            notificationManager.notify(notificationId, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently
+        }
     }
 }

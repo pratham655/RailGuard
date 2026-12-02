@@ -28,7 +28,12 @@ import {
   getPersistedLanguage,
   persistLanguage,
 } from "@/lib/i18n";
-import { JourneyResponse } from "@/lib/api";
+import {
+  JourneyResponse,
+  listSavedPlaces,
+  removeSavedPlaceApi,
+  savePlaceApi,
+} from "@/lib/api";
 
 function RailGuardMainContent() {
   const { user } = useAuth();
@@ -67,8 +72,26 @@ function RailGuardMainContent() {
 
   // Load saved places per passenger profile / guest session
   useEffect(() => {
+    let active = true;
+    if (user?.user_id) {
+      listSavedPlaces().then((remote) => {
+        if (active) {
+          setSavedPlaces(
+            remote.map((r) => ({
+              ...r,
+              city: r.city || r.station_code,
+              summary: r.summary ?? undefined,
+              saved_at_utc: r.saved_at_utc || new Date().toISOString(),
+            }))
+          );
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }
     if (typeof window === "undefined") return;
-    const key = `railguard_saved_places_${user?.user_id || "guest"}`;
+    const key = "railguard_saved_places_guest";
     try {
       const raw = localStorage.getItem(key);
       setSavedPlaces(raw ? JSON.parse(raw) : []);
@@ -81,9 +104,11 @@ function RailGuardMainContent() {
     setSavedPlaces((prev) => {
       const exists = prev.some((p) => p.id === place.id);
       const next = exists ? prev.filter((p) => p.id !== place.id) : [place, ...prev];
-      if (typeof window !== "undefined") {
-        const key = `railguard_saved_places_${user?.user_id || "guest"}`;
-        localStorage.setItem(key, JSON.stringify(next));
+      if (user?.user_id) {
+        if (exists) void removeSavedPlaceApi(place.id);
+        else void savePlaceApi(place);
+      } else if (typeof window !== "undefined") {
+        localStorage.setItem("railguard_saved_places_guest", JSON.stringify(next));
       }
       return next;
     });
@@ -283,7 +308,7 @@ function RailGuardMainContent() {
           {activeTab === "guardian" && (
             <JourneyGuardianView
               activeJourneyId={activeJourney?.journeyId}
-              currentDelayMinutes={activeJourney?.currentDelayMinutes || 0}
+              currentDelayMinutes={activeJourney?.currentDelayMinutes ?? 0}
               currentLanguage={activeLanguage}
               onOpenAuth={() => setIsAuthOpen(true)}
             />
@@ -292,7 +317,15 @@ function RailGuardMainContent() {
           {activeTab === "saved_places" && (
             <SavedPlacesView
               places={savedPlaces}
-              onRemovePlace={(id) => setSavedPlaces((prev) => prev.filter((p) => p.id !== id))}
+              onRemovePlace={(id) => {
+                setSavedPlaces((prev) => prev.filter((p) => p.id !== id));
+                if (user?.user_id) {
+                  void removeSavedPlaceApi(id);
+                } else if (typeof window !== "undefined") {
+                  const next = savedPlaces.filter((p) => p.id !== id);
+                  localStorage.setItem("railguard_saved_places_guest", JSON.stringify(next));
+                }
+              }}
               onExplorePlace={handleExploreDestination}
               onBrowseDestinations={() => setActiveTab("destinations")}
             />

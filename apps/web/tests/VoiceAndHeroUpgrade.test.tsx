@@ -380,7 +380,7 @@ describe("Railway Photography, OpenRouter Assistant & Voice Upgrade", () => {
     fireEvent.click(screen.getByRole("button", { name: /send message/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Source: Verified Schedule Directory/i)).toBeDefined();
+      expect(screen.getByText(/Source: Railway Schedule Directory/i)).toBeDefined();
     });
 
     expect(capturedBodies.length).toBeGreaterThanOrEqual(2);

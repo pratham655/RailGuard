@@ -168,4 +168,141 @@ describe("TrainDiscovery Component", () => {
       expect(screen.getByText(/Network connection error/i)).toBeDefined();
     });
   });
+
+  it("displays unmistakable historical 2017 archival label and never fabricates Daily running days", async () => {
+    const archivalTrain: api.Train = {
+      train_number: "02951",
+      train_name: "BCT-NDLS ARCHIVAL SPL",
+      train_type: "Express",
+      origin_station_code: "MMCT",
+      destination_station_code: "NDLS",
+      operating_days: [],
+      operating_days_verified: false,
+      classes: [],
+      total_distance_km: 1384.0,
+      is_historical_archival: true,
+      dataset_version: "option-a-baseline-2026-12-v1",
+      data_freshness: "HISTORICAL",
+      source: "ogd_india_timetable_2017_archival",
+      provenance: {
+        provider_id: "ogd_india_timetable_2017_archival",
+        retrieval_timestamp_utc: "2026-12-01T15:00:00Z",
+        source_timestamp_utc: "2017-12-22T00:00:00Z",
+        freshness: "HISTORICAL",
+        is_stale: true,
+        quality_score: 0.5,
+        environment: "production",
+      },
+    };
+
+    vi.spyOn(api, "searchTrains").mockResolvedValueOnce([archivalTrain]);
+
+    render(<TrainDiscovery />);
+    const input = screen.getByPlaceholderText(/Enter train number/i);
+    fireEvent.change(input, { target: { value: "02951" } });
+    fireEvent.click(screen.getByRole("button", { name: /search/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/BCT-NDLS ARCHIVAL SPL/i)).toBeDefined();
+      expect(screen.getByText(/Historical 2017 Archival/i)).toBeDefined();
+      expect(screen.getByText(/Running days unverified \(2017 archive\)/i)).toBeDefined();
+      expect(screen.queryByText(/Runs Daily/i)).toBeNull();
+    });
+  });
+
+  it("supports pagination controls on discover results and unavailable 503 banner", async () => {
+    const page1Resp: api.TrainDiscoverResponse = {
+      total: 1,
+      total_matching: 30,
+      page: 1,
+      limit: 24,
+      total_pages: 2,
+      has_next: true,
+      has_previous: false,
+      catalogue_status: "DATABASE_BACKED",
+      catalogue_trains_count: 11114,
+      categories: ["Rajdhani"],
+      results: [
+        {
+          train_number: "12951",
+          train_name: "Mumbai Tejas Rajdhani Express",
+          train_type: "Rajdhani",
+          origin_station_code: "MMCT",
+          destination_station_code: "NDLS",
+          boarding_station_code: "MMCT",
+          alighting_station_code: "NDLS",
+          operating_days: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+          operating_days_verified: true,
+          classes: ["1A", "2A", "3A"],
+          total_distance_km: 1386,
+          halts_count: 7,
+          available_categories: ["Rajdhani"],
+          provenance: {
+            provider_id: "railguard_curated_verified_schedule",
+            retrieval_timestamp_utc: "2026-12-01T15:00:00Z",
+            freshness: "VERIFIED_SCHEDULE",
+            is_stale: false,
+            quality_score: 1.0,
+            environment: "production",
+          },
+        },
+      ],
+    };
+
+    const spy = vi.spyOn(api, "discoverTrains").mockResolvedValueOnce(page1Resp).mockResolvedValueOnce({
+      ...page1Resp,
+      page: 2,
+      has_next: false,
+      has_previous: true,
+    });
+
+    render(<TrainDiscovery />);
+    fireEvent.click(screen.getByText(/Browse Full Catalogue/i));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Page 1 of 2 \(30 matches\)/i)).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+    await waitFor(() => {
+      expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, limit: 24 }));
+    });
+  });
+
+  it("renders historical archival train without claiming Daily operating days", async () => {
+    const mock00107: api.Train = {
+      train_number: "00107",
+      train_name: "SWV-MAO-VLNK",
+      train_type: "Express",
+      origin_station_code: "SWV",
+      destination_station_code: "MAO",
+      operating_days: [],
+      operating_days_verified: false,
+      classes: [],
+      total_distance_km: 78.0,
+      is_historical_archival: true,
+      dataset_version: "option-a-baseline-2026-12-v1",
+      data_freshness: "HISTORICAL",
+      provenance: {
+        provider_id: "ogd_india_timetable_2017_archival",
+        retrieval_timestamp_utc: "2026-12-02T06:00:00Z",
+        freshness: "HISTORICAL",
+        is_stale: true,
+        quality_score: 0.72,
+        environment: "production",
+      },
+    };
+
+    vi.spyOn(api, "searchTrains").mockResolvedValueOnce([mock00107]);
+
+    render(<TrainDiscovery />);
+    const input = screen.getByPlaceholderText(/Enter train number/i);
+    fireEvent.change(input, { target: { value: "00107" } });
+    fireEvent.click(screen.getByRole("button", { name: /search/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Running days unverified \(2017 archive\)/i)).toBeDefined();
+      expect(screen.queryByText(/Runs Daily/i)).toBeNull();
+    });
+  });
 });

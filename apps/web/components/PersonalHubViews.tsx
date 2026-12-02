@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   HeartHandshake,
   Share2,
@@ -237,7 +237,7 @@ interface JourneyGuardianViewProps {
 }
 
 export function JourneyGuardianView({
-  activeJourneyId = "active_journey",
+  activeJourneyId,
   currentDelayMinutes = 0,
   currentLanguage = "en",
   onOpenAuth,
@@ -246,21 +246,42 @@ export function JourneyGuardianView({
   const ex = useExtraTranslation(currentLanguage);
   const [simulatedDelay, setSimulatedDelay] = useState(currentDelayMinutes);
   const [schedule, setSchedule] = useState<DynamicAlertReschedule | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleRecalculate = async () => {
+  const hasValidJourney = Boolean(activeJourneyId && activeJourneyId.trim().length > 0);
+  const canRecalculate = Boolean(auth?.isAuthenticated && hasValidJourney);
+
+  const handleRecalculate = useCallback(async () => {
+    if (!auth?.isAuthenticated || !activeJourneyId || !activeJourneyId.trim()) {
+      setSchedule(null);
+      return;
+    }
     setIsLoading(true);
+    setErrorMessage(null);
     try {
-      const res = await recalculateJourneyAlerts(activeJourneyId, simulatedDelay);
+      const res = await recalculateJourneyAlerts(activeJourneyId.trim(), simulatedDelay);
       setSchedule(res);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Unable to recalculate alert triggers right now.";
+      setErrorMessage(msg);
+      setSchedule(null);
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [auth?.isAuthenticated, activeJourneyId, simulatedDelay]);
 
   useEffect(() => {
-    handleRecalculate();
-  }, [activeJourneyId]);
+    if (!auth?.isAuthenticated || !activeJourneyId || !activeJourneyId.trim()) {
+      setSchedule(null);
+      setErrorMessage(null);
+      return;
+    }
+    void handleRecalculate();
+  }, [auth?.isAuthenticated, activeJourneyId]);
 
   if (!auth?.isAuthenticated) {
     return (
@@ -290,31 +311,47 @@ export function JourneyGuardianView({
           When verified railway feeds report delays, Journey Guardian shifts your 45m, 20m, 10m, and 5m wake-up triggers dynamically so you never wake up too early or miss your stop.
         </p>
 
-        <div className="flex flex-wrap items-center gap-4 pt-2">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Test Delay Offset: <strong className="text-sky-700">{simulatedDelay} min</strong>
-            </label>
-            <input
-              type="range"
-              min={0}
-              max={120}
-              step={5}
-              value={simulatedDelay}
-              onChange={(e) => setSimulatedDelay(Number(e.target.value))}
-              className="w-56 accent-sky-600"
-            />
+        {!hasValidJourney ? (
+          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            Select or create an active journey first to calculate destination reminder triggers.
           </div>
-          <Button
-            variant="primary"
-            size="sm"
-            isLoading={isLoading}
-            leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-            onClick={handleRecalculate}
+        ) : (
+          <div className="flex flex-wrap items-center gap-4 pt-2">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Test Delay Offset: <strong className="text-sky-700">{simulatedDelay} min</strong>
+              </label>
+              <input
+                type="range"
+                min={0}
+                max={120}
+                step={5}
+                value={simulatedDelay}
+                onChange={(e) => setSimulatedDelay(Number(e.target.value))}
+                className="w-56 accent-sky-600"
+              />
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              isLoading={isLoading}
+              disabled={!canRecalculate}
+              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+              onClick={handleRecalculate}
+            >
+              Recalculate Alert Triggers
+            </Button>
+          </div>
+        )}
+
+        {errorMessage && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium"
           >
-            Recalculate Alert Triggers
-          </Button>
-        </div>
+            {errorMessage}
+          </div>
+        )}
       </Card>
 
       {schedule && (
@@ -324,22 +361,38 @@ export function JourneyGuardianView({
               <h3 className="text-base font-bold text-slate-900">Calculated Trigger Schedule (UTC / Local)</h3>
               <p className="text-xs text-slate-500">{schedule.reschedule_reason}</p>
             </div>
-            <span className="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
-              ETA: {new Date(schedule.recalculated_eta_utc).toLocaleTimeString()}
+            <span
+              className={`px-3 py-1 rounded-full border text-xs font-bold ${
+                schedule.recalculated_eta_utc
+                  ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                  : "bg-amber-50 border-amber-200 text-amber-800"
+              }`}
+            >
+              ETA:{" "}
+              {schedule.recalculated_eta_utc
+                ? new Date(schedule.recalculated_eta_utc).toLocaleTimeString()
+                : "Unavailable"}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            {Object.entries(schedule.alert_triggers_epoch_millis).map(([stage, epoch]) => (
-              <div key={stage} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                <span className="font-bold uppercase tracking-wider text-sky-700 text-[11px]">{stage}</span>
-                <p className="text-sm font-black text-slate-900">
-                  {new Date(epoch).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                </p>
-                <p className="text-[11px] text-slate-500">{new Date(epoch).toLocaleDateString()}</p>
-              </div>
-            ))}
-          </div>
+          {Object.keys(schedule.alert_triggers_epoch_millis).length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              {Object.entries(schedule.alert_triggers_epoch_millis).map(([stage, epoch]) => (
+                <div key={stage} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <span className="font-bold uppercase tracking-wider text-sky-700 text-[11px]">{stage}</span>
+                  <p className="text-sm font-black text-slate-900">
+                    {new Date(epoch).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  </p>
+                  <p className="text-[11px] text-slate-500">{new Date(epoch).toLocaleDateString()}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              Live arrival telemetry is unavailable, so dynamic alert trigger timestamps were not fabricated.
+              {schedule.unavailable_reason ? ` (${schedule.unavailable_reason})` : ""}
+            </div>
+          )}
         </Card>
       )}
     </div>

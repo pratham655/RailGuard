@@ -21,7 +21,10 @@ import {
   TrainDiscoverItem,
   TrainRoute,
   MediaAttribution,
+  CatalogueStatus,
   searchTrains,
+  searchTrainsPaginated,
+  getLastTrainSearchMeta,
   discoverTrains,
   getTrainRoute,
   getTrainCategoryMedia,
@@ -75,6 +78,16 @@ export function TrainDiscovery({
 
   const [isSearching, setIsSearching] = useState(false);
   const [trainResults, setTrainResults] = useState<DisplayTrain[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalMatching, setTotalMatching] = useState(0);
+  const [hasNext, setHasNext] = useState(false);
+  const [hasPrevious, setHasPrevious] = useState(false);
+  const [lastQueryMode, setLastQueryMode] = useState<"search" | "discover">("discover");
+  const [includeHistorical, setIncludeHistorical] = useState(true);
+  const [catalogueStatus, setCatalogueStatus] = useState<CatalogueStatus | null>(null);
+  const [catalogueCount, setCatalogueCount] = useState<number>(0);
+  const [catalogueDetail, setCatalogueDetail] = useState<string | null>(null);
   const [mediaMap, setMediaMap] = useState<Record<string, MediaAttribution>>({});
   const [selectedTrain, setSelectedTrain] = useState<DisplayTrain | null>(null);
   const [route, setRoute] = useState<TrainRoute | null>(null);
@@ -119,20 +132,63 @@ export function TrainDiscovery({
     });
   }, [trainResults]);
 
-  const runTextSearch = async (q: string) => {
+  const isHistoricalRecord = (tr: Partial<Train> | Partial<TrainRoute>): boolean => {
+    const freshness = tr.data_freshness || tr.provenance?.freshness;
+    return Boolean(tr.is_historical_archival || freshness === "HISTORICAL");
+  };
+
+  const formatOperatingDays = (tr: Partial<Train>): string => {
+    if (tr.operating_days_verified === false || !tr.operating_days || tr.operating_days.length === 0) {
+      return isHistoricalRecord(tr) ? "Running days unverified (2017 archive)" : "Schedule days unverified";
+    }
+    return tr.operating_days.length === 7 ? "Runs Daily" : tr.operating_days.join(", ");
+  };
+
+  const runTextSearch = async (q: string, targetPage = 1) => {
     setIsSearching(true);
     setErrorMessage(null);
     setSelectedTrain(null);
     setRoute(null);
+    setLastQueryMode("search");
     try {
-      const results = await searchTrains(q.trim());
+      let results: Train[] = [];
+      let meta: ReturnType<typeof getLastTrainSearchMeta> = null;
+
+      if (targetPage === 1) {
+        results = await searchTrains(q.trim());
+        meta = getLastTrainSearchMeta();
+      } else {
+        const resp = await searchTrainsPaginated(q.trim(), targetPage, 24);
+        results = resp.results || [];
+        meta = resp;
+      }
+
       setTrainResults(results);
+      setPage(meta?.page ?? targetPage);
+      setTotalPages(meta?.total_pages ?? 1);
+      setTotalMatching(meta?.total_matching ?? results.length);
+      setHasNext(Boolean(meta?.has_next));
+      setHasPrevious(Boolean(meta?.has_previous));
+      if (meta?.catalogue_status) {
+        setCatalogueStatus(meta.catalogue_status);
+        setCatalogueCount(meta.catalogue_trains_count ?? 0);
+        setCatalogueDetail(meta.status_detail ?? null);
+      }
+
       if (results.length === 0) {
+        const suffix =
+          meta?.catalogue_status === "STARTER_FALLBACK_ONLY"
+            ? " (Currently searching starter baseline only; full open-data timetable is pending ingestion.)"
+            : "";
         setErrorMessage(
-          `No trains found matching "${q}". Try searching by train number (e.g. 20607, 12951, 12004), name ("Vande Bharat", "Rajdhani"), or station ("MAS", "SBC", "NDLS").`
+          `No trains found matching "${q}"${suffix}. Try searching by train number (e.g. 20607, 12951, 12004), name ("Vande Bharat", "Rajdhani"), or station ("MAS", "SBC", "NDLS").`
         );
       }
     } catch (err: any) {
+      setTrainResults([]);
+      if (typeof err?.message === "string" && err.message.toLowerCase().includes("unavailable")) {
+        setCatalogueStatus("UNAVAILABLE");
+      }
       setErrorMessage(err.message || "Failed to query train directory. Ensure backend service is running.");
     } finally {
       setIsSearching(false);
@@ -144,16 +200,21 @@ export function TrainDiscovery({
     departure_window?: string;
     from_station?: string;
     to_station?: string;
+    include_historical?: boolean;
+    page?: number;
   }) => {
     setIsSearching(true);
     setErrorMessage(null);
     setSelectedTrain(null);
     setRoute(null);
+    setLastQueryMode("discover");
     try {
       const cat = overrides?.category ?? selectedCategory;
       const win = overrides?.departure_window ?? departureWindow;
       const fromSt = overrides?.from_station ?? fromFilter;
       const toSt = overrides?.to_station ?? toFilter;
+      const incHist = overrides?.include_historical ?? includeHistorical;
+      const targetPage = overrides?.page ?? 1;
 
       const resp = await discoverTrains({
         q: searchQuery.trim() || undefined,
@@ -161,15 +222,41 @@ export function TrainDiscovery({
         to_station: toSt.trim() || undefined,
         category: cat,
         departure_window: win,
+        include_historical: incHist,
+        page: targetPage,
+        limit: 24,
       });
       setTrainResults(resp.results);
+      setPage(resp.page ?? targetPage);
+      setTotalPages(resp.total_pages ?? 1);
+      setTotalMatching(resp.total_matching ?? resp.results.length);
+      setHasNext(Boolean(resp.has_next));
+      setHasPrevious(Boolean(resp.has_previous));
+      if (resp.catalogue_status) {
+        setCatalogueStatus(resp.catalogue_status);
+        setCatalogueCount(resp.catalogue_trains_count ?? 0);
+        setCatalogueDetail(resp.status_detail ?? null);
+      }
       if (resp.results.length === 0) {
-        setErrorMessage("No verified trains match those route/category filters. Try broadening your selection.");
+        setErrorMessage("No trains match those route/category filters. Try broadening your selection.");
       }
     } catch (err: any) {
+      setTrainResults([]);
+      if (typeof err?.message === "string" && err.message.toLowerCase().includes("unavailable")) {
+        setCatalogueStatus("UNAVAILABLE");
+      }
       setErrorMessage(err.message || "Failed to load trains.");
     } finally {
       setIsSearching(false);
+    }
+  };
+
+  const handlePageChange = (nextPage: number) => {
+    if (nextPage < 1 || nextPage > totalPages) return;
+    if (lastQueryMode === "search" && searchQuery.trim()) {
+      runTextSearch(searchQuery.trim(), nextPage);
+    } else {
+      runFilterDiscover({ page: nextPage });
     }
   };
 
@@ -284,7 +371,7 @@ export function TrainDiscovery({
         compact
         eyebrow={mode === "planner" ? "Interactive Journey Planner" : "Visual Rail Discovery"}
         title={mode === "planner" ? "Scenic Routes & Protected Journey Planning" : "Explore Iconic Indian Railways Express Corridors"}
-        subtitle="Browse curated routes, inspect scheduled halts, and arm Journey Guardian alerts on verified timetables."
+        subtitle="Browse curated routes and 2017 archival baseline timetables, inspect scheduled halts, and arm Journey Guardian alerts."
       />
 
       {/* Search & Filter Hero Card */}
@@ -298,7 +385,7 @@ export function TrainDiscovery({
             {mode === "planner" ? "Plan & Protect Your Upcoming Journey" : "Visual Train Discovery"}
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Explore verified Indian Railways timetables by train number, service category, route halts, and departure window.
+            Explore Indian Railways timetables (curated verified schedules and 2017 historical archival baseline) by train number, service category, route halts, and departure window.
           </p>
         </div>
 
@@ -350,7 +437,7 @@ export function TrainDiscovery({
             }}
             className="px-3 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-semibold text-[11px] transition-colors"
           >
-            Browse Verified Catalogue
+            Browse Full Catalogue
           </button>
         </div>
 
@@ -400,9 +487,43 @@ export function TrainDiscovery({
                 {win.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !includeHistorical;
+                setIncludeHistorical(next);
+                runFilterDiscover({ include_historical: next, page: 1 });
+              }}
+              className={`ml-auto px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all border ${
+                includeHistorical
+                  ? "bg-amber-50 text-amber-800 border-amber-300"
+                  : "bg-white text-slate-500 border-slate-200"
+              }`}
+            >
+              {includeHistorical ? "Including 2017 Archival Baseline" : "Verified Schedules Only"}
+            </button>
           </div>
         </div>
       </Card>
+
+      {/* Catalogue Availability Notice */}
+      {catalogueStatus === "UNAVAILABLE" && (
+        <div className="p-4 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 flex items-center gap-3 text-xs sm:text-sm">
+          <AlertCircle className="w-5 h-5 shrink-0 text-rose-600" />
+          <div>
+            <p className="font-bold">Railway Catalogue Temporarily Unavailable</p>
+            <p className="text-xs text-rose-800">{catalogueDetail || "Database connection failed in production."}</p>
+          </div>
+        </div>
+      )}
+      {catalogueStatus === "STARTER_FALLBACK_ONLY" && (
+        <div className="px-4 py-2.5 rounded-xl bg-amber-50/90 border border-amber-200 text-amber-900 flex items-center justify-between gap-2 text-xs">
+          <span>
+            <strong>Starter Catalogue Active ({catalogueCount} curated schedules):</strong>{" "}
+            {catalogueDetail || "Full open-data archival baseline is pending ingestion."}
+          </span>
+        </div>
+      )}
 
       {/* Error & Success Feedback Alerts */}
       {errorMessage && (
@@ -422,11 +543,15 @@ export function TrainDiscovery({
       {/* Visual Train Search Results Grid */}
       {trainResults.length > 0 && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <TrainIcon className="w-4 h-4 text-sky-600" /> {t.availableTrains} ({trainResults.length})
+              <TrainIcon className="w-4 h-4 text-sky-600" /> {t.availableTrains} ({totalMatching || trainResults.length})
             </h3>
-            <span className="text-xs text-slate-500 font-medium">Select any train to inspect stops & arm alerts</span>
+            <span className="text-xs text-slate-500 font-medium">
+              {catalogueStatus === "DATABASE_BACKED"
+                ? `MongoDB Catalogue (${catalogueCount} trains) • Page ${page} of ${totalPages}`
+                : "Select any train to inspect stops & arm alerts"}
+            </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -492,15 +617,48 @@ export function TrainDiscovery({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between text-[11px] text-slate-500">
-                      <span>{tr.operating_days?.length === 7 ? "Runs Daily" : tr.operating_days?.join(", ")}</span>
-                      <span>{tr.segment_distance_km || tr.total_distance_km} km</span>
+                    <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500">
+                      <span className="truncate">{formatOperatingDays(tr)}</span>
+                      <span className="shrink-0">{tr.segment_distance_km || tr.total_distance_km} km</span>
+                    </div>
+
+                    <div className="pt-1 flex items-center justify-between gap-1.5">
+                      <ProvenanceBadge
+                        freshness={(tr.data_freshness as any) || (tr.provenance?.freshness as any) || "VERIFIED_SCHEDULE"}
+                        sourceLabel={isHistoricalRecord(tr) ? "Historical 2017 Archival" : "Verified Schedule"}
+                      />
                     </div>
                   </div>
                 </div>
               </div>
             ))}
           </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!hasPrevious || isSearching}
+                onClick={() => handlePageChange(page - 1)}
+              >
+                Previous
+              </Button>
+              <span className="text-xs font-semibold text-slate-600">
+                Page {page} of {totalPages} ({totalMatching} matches)
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!hasNext || isSearching}
+                onClick={() => handlePageChange(page + 1)}
+              >
+                Next
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -517,9 +675,18 @@ export function TrainDiscovery({
               </div>
               <p className="text-xs text-slate-500 mt-1">
                 Route Distance: <strong>{selectedTrain.total_distance_km} km</strong> | Operating Days:{" "}
-                <strong className="text-slate-700">{selectedTrain.operating_days?.join(", ") || "Daily"}</strong> | Classes:{" "}
-                <strong className="text-slate-700">{selectedTrain.classes?.join(", ")}</strong>
+                <strong className="text-slate-700">{formatOperatingDays(selectedTrain)}</strong> | Classes:{" "}
+                <strong className="text-slate-700">
+                  {selectedTrain.classes && selectedTrain.classes.length > 0
+                    ? selectedTrain.classes.join(", ")
+                    : "Unverified (archival)"}
+                </strong>
               </p>
+              {isHistoricalRecord(selectedTrain) && (
+                <p className="mt-2 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
+                  Historical 2017 Archival Schedule ({selectedTrain.dataset_version || "OGD-2017"}): Static baseline timetable — not live running data and operating days are unverified.
+                </p>
+              )}
             </div>
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
               <Button
@@ -531,14 +698,18 @@ export function TrainDiscovery({
               >
                 Explore {destinationStation || selectedTrain.destination_station_code}
               </Button>
-              <ProvenanceBadge freshness={(selectedTrain.provenance?.freshness as any) || "VERIFIED_SCHEDULE"} />
+              <ProvenanceBadge
+                freshness={(selectedTrain.data_freshness as any) || (selectedTrain.provenance?.freshness as any) || "VERIFIED_SCHEDULE"}
+              />
             </div>
           </div>
 
           {isLoadingRoute ? (
             <div className="py-12 flex flex-col items-center justify-center gap-3 text-slate-400">
               <Loader2 className="w-7 h-7 animate-spin text-sky-600" />
-              <p className="text-xs text-slate-500 font-medium">Loading verified timetable halts and sequence...</p>
+              <p className="text-xs text-slate-500 font-medium">
+                Loading {isHistoricalRecord(selectedTrain) ? "2017 historical archival" : "verified"} timetable halts and sequence...
+              </p>
             </div>
           ) : route ? (
             <div className="space-y-6">
@@ -550,7 +721,7 @@ export function TrainDiscovery({
                 <div className="flex gap-3 overflow-x-auto pb-3 pt-1">
                   {route.halts.map((halt, idx) => (
                     <div
-                      key={halt.station_code}
+                      key={`${halt.station_code}_${idx}`}
                       className="shrink-0 p-3.5 rounded-xl bg-slate-50 border border-slate-200 min-w-[165px] space-y-1.5 shadow-2xs"
                     >
                       <div className="flex items-center justify-between">
@@ -591,7 +762,7 @@ export function TrainDiscovery({
                       className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 text-xs font-medium focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100 shadow-2xs"
                     >
                       {route.halts.map((h, i) => (
-                        <option key={h.station_code} value={h.station_code}>
+                        <option key={`${h.station_code}_${i}`} value={h.station_code}>
                           #{i + 1} {h.station_name} ({h.station_code})
                         </option>
                       ))}
@@ -608,7 +779,7 @@ export function TrainDiscovery({
                       className="w-full p-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 text-xs font-medium focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100 shadow-2xs"
                     >
                       {route.halts.map((h, i) => (
-                        <option key={h.station_code} value={h.station_code}>
+                        <option key={`${h.station_code}_${i}`} value={h.station_code}>
                           #{i + 1} {h.station_name} ({h.station_code})
                         </option>
                       ))}

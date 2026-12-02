@@ -147,4 +147,60 @@ describe("DestinationExplorer Component", () => {
       expect(screen.getByText(/Wikipedia \/ Wikimedia Commons/i)).toBeDefined();
     });
   });
+
+  it("renders BJUP station safely with null coordinates, null summary, and null platforms_count", async () => {
+    const mockBjup: api.DestinationDiscoveryResponse = {
+      station_code: "BJUP",
+      station_name: "BJUP",
+      city: "BJUP",
+      state: "",
+      latitude: null,
+      longitude: null,
+      platforms_count: null,
+      overview_title: "BJUP, India",
+      overview_summary: null,
+      hero_image: null,
+      wiki_url: null,
+      attractions: [],
+      local_experiences: [],
+      gallery: [],
+      capabilities: {
+        wikimedia_open_knowledge: true,
+        commercial_places_configured: false,
+        open_trip_map_configured: false,
+        external_fetch_status: "OFFLINE_OR_TIMEOUT",
+      },
+      provenance: {
+        provider_id: "wikimedia_open_knowledge_provider",
+        retrieval_timestamp_utc: "2026-12-02T06:00:00Z",
+        freshness: "UNAVAILABLE",
+        is_stale: true,
+        quality_score: 0.5,
+        environment: "production",
+      },
+    };
+
+    vi.spyOn(api, "searchDestinations")
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+    vi.spyOn(api, "exploreDestination").mockResolvedValueOnce(mockBjup);
+
+    render(<DestinationExplorer initialStationCode="BJUP" />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("BJUP, India").length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText(/Location coordinates unavailable for BJUP/i)).toBeDefined();
+      expect(screen.getByText(/Platform count unavailable/i)).toBeDefined();
+      expect(screen.queryByText(/null Platforms/i)).toBeNull();
+    });
+
+    // Hub search empty state displays clean feedback without crashing
+    const input = screen.getByPlaceholderText(/City or code/i);
+    fireEvent.change(input, { target: { value: "NOTEXIST" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Go$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/No railway destination stations matched "NOTEXIST"/i)).toBeDefined();
+    });
+  });
 });

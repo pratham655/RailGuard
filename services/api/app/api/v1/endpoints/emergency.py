@@ -1,14 +1,24 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 
+from app.api.v1.endpoints.auth import get_optional_current_user
+from app.core.config import settings
 from app.repositories.emergency import EmergencyRepository, get_emergency_repository
 from app.schemas.emergency import EmergencyCategory, EmergencyContact, EmergencyIncident, EmergencyIncidentCreate
+from app.schemas.user import UserResponse
 
 router = APIRouter()
 
 
-def get_current_user_id(x_passenger_id: Optional[str] = Header(None)) -> str:
-    return x_passenger_id.strip() if x_passenger_id and x_passenger_id.strip() else "passenger_default"
+async def get_current_user_id(
+    current_user: Optional[UserResponse] = Depends(get_optional_current_user),
+    x_passenger_id: Optional[str] = Header(None),
+) -> str:
+    if current_user:
+        return current_user.user_id
+    if settings.ENVIRONMENT.strip().lower() != "production" and x_passenger_id and x_passenger_id.strip():
+        return x_passenger_id.strip()
+    return "passenger_default"
 
 
 @router.get(

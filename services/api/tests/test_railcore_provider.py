@@ -77,9 +77,10 @@ async def test_railcore_successful_live_status_mapping(mock_db_provider):
 
     assert result is not None
     assert result["train_number"] == "12951"
-    assert result["current_status"] == "STATIONARY"
+    assert result["current_status"] == "AT_STATION"
     assert result["last_reported_station_code"] == "KIM"
     assert result["next_station_code"] == "BRC"
+    assert result["platform_number"] is None
     assert result["current_delay_minutes"] == 13
     assert result["speed_kmh"] == 118.0
     assert result["reported_latitude"] == 21.411146

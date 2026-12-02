@@ -33,7 +33,7 @@ import { TravelInspirationStrip } from "./TravelInspirationStrip";
 import {
   listJourneys,
   createFamilyShare,
-  getLiveTrainStatus,
+  getLiveTrainStatusDetailed,
   searchStations,
   getTrainCategoryMedia,
   recalculateJourneyAlerts,
@@ -52,9 +52,9 @@ export interface JourneyData {
   trainType?: string;
   originStation: { code: string; name: string; scheduledTime?: string };
   destinationStation: { code: string; name: string; scheduledTime?: string };
-  nextStation: { code: string; name: string; eta: string; distanceKm: number };
-  currentDelayMinutes: number;
-  destinationEta: string;
+  nextStation: { code: string; name: string; eta?: string | null; distanceKm?: number | null };
+  currentDelayMinutes: number | null;
+  destinationEta?: string | null;
   journeyDate?: string;
   countdown: { hours: number; minutes: number };
   alarmsArmed: boolean;
@@ -67,35 +67,41 @@ export interface JourneyData {
     | "VERIFIED_SCHEDULE"
     | "LIVE_TELEMETRY"
     | "CACHED_VERIFIED_DATA"
+    | "HISTORICAL"
+    | "AI_ESTIMATE"
     | "UNAVAILABLE"
     | "SANDBOX_MOCK"
     | "FRESH"
     | "REALTIME"
     | "STALE";
+  scheduleFreshness?: "VERIFIED_SCHEDULE" | "HISTORICAL";
   providerSource: string;
+  unavailableReason?: string | null;
+  lastUpdatedUtc?: string | null;
   isDemo?: boolean;
 }
 
-const DEFAULT_VERIFIED_JOURNEY: JourneyData = {
-  trainNumber: "12951",
-  trainName: "New Delhi Tejas Rajdhani Express",
-  trainType: "Rajdhani",
-  originStation: { code: "MMCT", name: "Mumbai Central", scheduledTime: "17:00" },
-  destinationStation: { code: "NDLS", name: "New Delhi", scheduledTime: "08:32" },
-  nextStation: { code: "BRC", name: "Vadodara Junction", eta: "21:16", distanceKm: 42 },
-  currentDelayMinutes: 13,
-  destinationEta: "08:33 (Tomorrow)",
-  countdown: { hours: 14, minutes: 45 },
-  alarmsArmed: true,
-  activeAlarmStage: "45m & 10m Station Wake-up Armed",
-  familyShareActive: true,
-  familyShareExpiry: "Expires in 18h",
-  coach: "B4",
-  berth: "34 (Side Lower)",
-  dataFreshness: "LIVE_TELEMETRY",
-  providerSource: "RailCore Genuine Railway Feed",
-  isDemo: false,
-};
+function formatDashboardIstHHMM(raw?: string | null): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const s = raw.trim();
+  if (!s) return null;
+  if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(s)) {
+    const parts = s.split(":");
+    return `${parts[0].padStart(2, "0")}:${parts[1]}`;
+  }
+  const dt = new Date(s);
+  if (Number.isNaN(dt.getTime())) return s;
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(dt);
+  } catch {
+    return s.slice(11, 16) || s;
+  }
+}
 
 interface SearchTriggerPayload {
   fromCode?: string;
@@ -115,7 +121,7 @@ interface JourneyDashboardProps {
 }
 
 export function JourneyDashboard({
-  initialData = DEFAULT_VERIFIED_JOURNEY,
+  initialData = null,
   currentLanguage = "en",
   onNavigateTab,
   onSearchTrains,
@@ -169,7 +175,10 @@ export function JourneyDashboard({
         const journeys = await listJourneys();
         if (journeys && journeys.length > 0) {
           const active = journeys[0];
-          const live = await getLiveTrainStatus(active.train_number);
+          const liveOutcome = await getLiveTrainStatusDetailed(active.train_number, active.journey_date);
+          const live = liveOutcome.status;
+          const schedFresh: "VERIFIED_SCHEDULE" | "HISTORICAL" =
+            active.provenance?.freshness === "HISTORICAL" ? "HISTORICAL" : "VERIFIED_SCHEDULE";
 
           setJourney({
             journeyId: active.journey_id,
@@ -188,23 +197,25 @@ export function JourneyDashboard({
             nextStation: {
               code: live?.next_station_code || active.boarding_station.station_code,
               name: live?.next_station_name || active.boarding_station.station_name,
-              eta: live?.next_station_eta || active.boarding_station.scheduled_departure || "Scheduled",
-              distanceKm: live?.next_station_distance_km ?? 0,
+              eta: formatDashboardIstHHMM(live?.next_station_eta) || active.boarding_station.scheduled_departure || null,
+              distanceKm: live?.next_station_distance_km ?? null,
             },
-            currentDelayMinutes: live ? live.current_delay_minutes : active.current_delay_minutes || 0,
-            destinationEta: live?.destination_eta
-              ? live.destination_eta.slice(11, 16)
-              : active.destination_station.scheduled_arrival || "Scheduled",
+            currentDelayMinutes: live ? live.current_delay_minutes ?? null : null,
+            destinationEta:
+              formatDashboardIstHHMM(live?.destination_eta) || active.destination_station.scheduled_arrival || null,
             journeyDate: active.journey_date,
-            countdown: { hours: 14, minutes: 20 },
+            countdown: { hours: 0, minutes: 0 },
             alarmsArmed: true,
             activeAlarmStage: "45m & 10m Destination Wake-Up Armed",
             familyShareActive: false,
             familyShareExpiry: null,
             coach: active.coach,
             berth: active.berth,
-            dataFreshness: (live?.provenance?.freshness as any) || (active.provenance?.freshness as any) || "VERIFIED_SCHEDULE",
-            providerSource: live?.provenance?.provider_id || active.provenance?.provider_id || "Verified Schedule",
+            dataFreshness: (live?.provenance?.freshness as any) || "UNAVAILABLE",
+            scheduleFreshness: schedFresh,
+            providerSource: live?.provenance?.provider_id || active.provenance?.provider_id || "Schedule Directory",
+            unavailableReason: liveOutcome.error?.message || null,
+            lastUpdatedUtc: live?.provenance?.source_timestamp_utc || live?.provenance?.retrieval_timestamp_utc || null,
             isDemo: false,
           });
         }
@@ -296,22 +307,25 @@ export function JourneyDashboard({
     if (!journey) return;
     setIsRefreshing(true);
     try {
-      const live = await getLiveTrainStatus(journey.trainNumber, journey.journeyDate);
+      const outcome = await getLiveTrainStatusDetailed(journey.trainNumber, journey.journeyDate);
+      const live = outcome.status;
       if (live) {
         setJourney((prev) =>
           prev
             ? {
                 ...prev,
-                currentDelayMinutes: live.current_delay_minutes,
-                destinationEta: live.destination_eta ? live.destination_eta.slice(11, 16) : prev.destinationEta,
+                currentDelayMinutes: live.current_delay_minutes ?? null,
+                destinationEta: formatDashboardIstHHMM(live.destination_eta) || prev.destinationEta,
                 nextStation: {
-                  code: live.next_station_code,
-                  name: live.next_station_name,
-                  eta: live.next_station_eta,
-                  distanceKm: live.next_station_distance_km,
+                  code: live.next_station_code || prev.nextStation.code,
+                  name: live.next_station_name || prev.nextStation.name,
+                  eta: formatDashboardIstHHMM(live.next_station_eta) || prev.nextStation.eta,
+                  distanceKm: live.next_station_distance_km ?? null,
                 },
                 dataFreshness: live.provenance.freshness as any,
                 providerSource: live.provenance.provider_id,
+                unavailableReason: null,
+                lastUpdatedUtc: live.provenance.source_timestamp_utc || live.provenance.retrieval_timestamp_utc || null,
               }
             : prev
         );
@@ -320,13 +334,23 @@ export function JourneyDashboard({
           prev
             ? {
                 ...prev,
-                dataFreshness: "VERIFIED_SCHEDULE",
+                dataFreshness: "UNAVAILABLE",
+                currentDelayMinutes: null,
+                unavailableReason: outcome.error?.message || "Live telemetry unavailable",
               }
             : prev
         );
       }
     } catch {
-      // Retain cleanly
+      setJourney((prev) =>
+        prev
+          ? {
+              ...prev,
+              dataFreshness: "UNAVAILABLE",
+              currentDelayMinutes: null,
+            }
+          : prev
+      );
     } finally {
       setIsRefreshing(false);
     }
@@ -356,7 +380,7 @@ export function JourneyDashboard({
   const handleSaveAlarms = async () => {
     if (journey?.journeyId) {
       try {
-        const res = await recalculateJourneyAlerts(journey.journeyId, journey.currentDelayMinutes);
+        const res = await recalculateJourneyAlerts(journey.journeyId, journey.currentDelayMinutes ?? 0);
         setRecalcMessage(res.reschedule_reason);
       } catch {
         setRecalcMessage("Alert preferences updated locally.");
@@ -520,8 +544,14 @@ export function JourneyDashboard({
         <div className="space-y-4">
           {/* Provenance & Refresh Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-white border border-slate-200/80 shadow-xs text-xs">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <ProvenanceBadge freshness={journey.dataFreshness} sourceLabel={journey.providerSource} />
+              {journey.scheduleFreshness && (
+                <ProvenanceBadge
+                  freshness={journey.scheduleFreshness}
+                  sourceLabel={journey.scheduleFreshness === "HISTORICAL" ? "Schedule: 2017 Archival" : "Schedule: Verified"}
+                />
+              )}
               <span className="text-slate-300">•</span>
               <span className="text-slate-500 font-medium">{t.activeJourney}</span>
             </div>
@@ -600,15 +630,35 @@ export function JourneyDashboard({
                       <div className="text-xs text-slate-500 font-medium">Running Status</div>
                       <div
                         className={`text-xl font-black ${
-                          journey.currentDelayMinutes > 10 ? "text-amber-600" : "text-emerald-600"
+                          journey.currentDelayMinutes === null || journey.currentDelayMinutes === undefined
+                            ? "text-slate-600"
+                            : journey.currentDelayMinutes > 10
+                            ? "text-amber-600"
+                            : "text-emerald-600"
                         }`}
                       >
-                        {journey.currentDelayMinutes > 0 ? `+${journey.currentDelayMinutes} min` : t.onTime}
+                        {journey.currentDelayMinutes === null || journey.currentDelayMinutes === undefined
+                          ? "Telemetry Unavailable"
+                          : journey.currentDelayMinutes > 0
+                          ? `+${journey.currentDelayMinutes} min`
+                          : t.onTime}
                       </div>
                     </div>
                     <StatusPill
-                      status={journey.currentDelayMinutes > 15 ? "warning" : "success"}
-                      label={journey.currentDelayMinutes > 0 ? t.delayed : t.onTime}
+                      status={
+                        journey.currentDelayMinutes === null || journey.currentDelayMinutes === undefined
+                          ? "neutral"
+                          : journey.currentDelayMinutes > 15
+                          ? "warning"
+                          : "success"
+                      }
+                      label={
+                        journey.currentDelayMinutes === null || journey.currentDelayMinutes === undefined
+                          ? "Live Unavailable"
+                          : journey.currentDelayMinutes > 0
+                          ? t.delayed
+                          : t.onTime
+                      }
                     />
                   </div>
                 </div>
@@ -636,10 +686,17 @@ export function JourneyDashboard({
                     </div>
                     <div className="min-w-0">
                       <p className="text-[10px] font-bold text-sky-800 uppercase tracking-wider">
-                        {t.currentStop} {journey.nextStation.distanceKm > 0 ? `(${journey.nextStation.distanceKm} km)` : ""}
+                        {t.currentStop}{" "}
+                        {journey.nextStation.distanceKm !== null &&
+                        journey.nextStation.distanceKm !== undefined &&
+                        journey.nextStation.distanceKm > 0
+                          ? `(${journey.nextStation.distanceKm} km)`
+                          : ""}
                       </p>
                       <p className="text-xs font-bold text-slate-900 truncate">{journey.nextStation.name}</p>
-                      <p className="text-[11px] font-mono text-sky-700">ETA: {journey.nextStation.eta}</p>
+                      <p className="text-[11px] font-mono text-sky-700">
+                        {journey.nextStation.eta ? `ETA: ${journey.nextStation.eta}` : "ETA unavailable"}
+                      </p>
                     </div>
                   </div>
 
@@ -650,7 +707,8 @@ export function JourneyDashboard({
                       </p>
                       <p className="text-sm font-bold text-slate-900">{journey.destinationStation.name}</p>
                       <p className="text-xs font-mono font-semibold text-sky-700">
-                        ({journey.destinationStation.code}) • {journey.destinationEta}
+                        ({journey.destinationStation.code})
+                        {journey.destinationEta ? ` • ${journey.destinationEta}` : ""}
                       </p>
                     </div>
                     <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-200">

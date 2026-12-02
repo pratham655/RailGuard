@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     # Database & Cache
     MONGODB_URI: str = "mongodb://localhost:27017"
     MONGODB_DATABASE_NAME: str = "railguard_dev"
+    MONGODB_SERVER_SELECTION_TIMEOUT_MS: int = 5000
+    MONGODB_CONNECT_TIMEOUT_MS: int = 10000
+    MONGODB_SOCKET_TIMEOUT_MS: int = 10000
+    MONGODB_MAX_POOL_SIZE: int = 20
+    MONGODB_MIN_POOL_SIZE: int = 1
     REDIS_URL: str = "redis://localhost:6379/0"
 
     # AI & Voice Provider Selection ('ollama'/'faster_whisper'/'piper' or 'openrouter')

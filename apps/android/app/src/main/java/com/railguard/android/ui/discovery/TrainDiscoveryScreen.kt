@@ -15,33 +15,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.railguard.android.data.model.TrainSummary
+import com.railguard.android.data.remote.RailGuardApiClient
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrainDiscoveryScreen(
+    apiClient: RailGuardApiClient,
     onTrainSelected: (TrainSummary) -> Unit,
     onBack: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    var trains by remember { mutableStateOf<List<TrainSummary>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val verifiedSchedules = remember {
-        listOf(
-            TrainSummary("20607", "MGR Chennai Central - Mysuru Vande Bharat Express", "Vande Bharat", "MAS", "MYS", 497.0, isDemo = false),
-            TrainSummary("12951", "Mumbai Tejas Rajdhani Express", "Rajdhani", "MMCT", "NDLS", 1386.0, isDemo = false),
-            TrainSummary("12004", "Lucknow Shatabdi Express", "Shatabdi", "NDLS", "LKO", 513.0, isDemo = false),
-            TrainSummary("22691", "Bengaluru Rajdhani Express", "Rajdhani", "SBC", "NDLS", 2365.0, isDemo = false),
-            TrainSummary("22436", "New Delhi - Varanasi Vande Bharat Express", "Vande Bharat", "NDLS", "BSB", 759.0, isDemo = false)
-        )
-    }
-
-    val filteredTrains = remember(searchQuery) {
-        if (searchQuery.isBlank()) verifiedSchedules
-        else verifiedSchedules.filter {
-            it.trainNumber.contains(searchQuery.trim(), ignoreCase = true) ||
-                it.trainName.contains(searchQuery.trim(), ignoreCase = true) ||
-                it.originCode.contains(searchQuery.trim(), ignoreCase = true) ||
-                it.destinationCode.contains(searchQuery.trim(), ignoreCase = true)
+    LaunchedEffect(searchQuery) {
+        isLoading = true
+        errorMessage = null
+        val q = searchQuery.trim().ifEmpty { "Express" }
+        val result = apiClient.searchTrains(q)
+        result.onSuccess { list ->
+            trains = list
+            errorMessage = null
+        }.onFailure { err ->
+            trains = emptyList()
+            errorMessage = err.message ?: "Unable to query RailGuard train catalogue."
         }
+        isLoading = false
     }
 
     Column(
@@ -72,7 +71,7 @@ fun TrainDiscoveryScreen(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search train # or station (e.g. 20607, MAS)...", color = Color(0xFF94A3B8)) },
+            placeholder = { Text("Search train # or station (e.g. 20607, 00107, MAS)...", color = Color(0xFF94A3B8)) },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = Color.White,
                 unfocusedContainerColor = Color.White,
@@ -85,77 +84,94 @@ fun TrainDiscoveryScreen(
             shape = RoundedCornerShape(14.dp)
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        Text(
-            text = "VERIFIED TRAINS (${filteredTrains.size})",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF64748B),
-            letterSpacing = 1.sp
-        )
+        if (isLoading) {
+            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color(0xFF0284C7))
+            }
+        } else if (errorMessage != null) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF1F2)),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = errorMessage!!,
+                    color = Color(0xFFBE123C),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+        } else {
+            Text(
+                text = "RAILGUARD CATALOGUE (${trains.size})",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF64748B),
+                letterSpacing = 1.sp
+            )
 
-        Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(filteredTrains) { train ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    shape = RoundedCornerShape(16.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onTrainSelected(train) }
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
+            if (trains.isEmpty()) {
+                Text(
+                    text = "No matching trains found in the RailGuard catalogue.",
+                    fontSize = 13.sp,
+                    color = Color(0xFF64748B),
+                    modifier = Modifier.padding(vertical = 16.dp)
+                )
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(trains) { train ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(16.dp),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onTrainSelected(train) }
                         ) {
-                            Text(
-                                text = train.trainNumber,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 18.sp,
-                                color = Color(0xFF0284C7)
-                            )
-                            Surface(
-                                color = Color(0xFFFFEDD5),
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = train.trainNumber,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 18.sp,
+                                        color = Color(0xFF0284C7)
+                                    )
+                                    Surface(
+                                        color = if (train.isHistoricalArchival) Color(0xFFFEF3C7) else Color(0xFFCCFBF1),
+                                        shape = RoundedCornerShape(20.dp)
+                                    ) {
+                                        Text(
+                                            text = if (train.isHistoricalArchival) "2017 Archival" else "Verified Schedule",
+                                            color = if (train.isHistoricalArchival) Color(0xFF92400E) else Color(0xFF0F766E),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = train.trainType.uppercase(),
-                                    color = Color(0xFFC2410C),
-                                    fontSize = 10.sp,
+                                    text = train.trainName,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    fontSize = 14.sp,
+                                    color = Color(0xFF0F172A)
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                val distText = train.totalDistanceKm?.let { " • ${it.toInt()} km" } ?: ""
+                                Text(
+                                    text = "${train.originCode} → ${train.destinationCode}$distText",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF64748B)
                                 )
                             }
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = train.trainName,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF0F172A),
-                            fontSize = 14.sp
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "${train.originCode} → ${train.destinationCode}",
-                                color = Color(0xFF475569),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "${train.totalDistanceKm} km",
-                                color = Color(0xFF0D9488),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
                         }
                     }
                 }

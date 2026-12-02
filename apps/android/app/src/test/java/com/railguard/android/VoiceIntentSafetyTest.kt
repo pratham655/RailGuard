@@ -9,10 +9,10 @@ class VoiceIntentSafetyTest {
     private fun resolveDeterministicSafetyIntent(query: String): String {
         val q = query.lowercase()
         return when {
-            listOf("112", "police", "rpf", "help me", "attack", "robbery", "emergency").any { q.contains(it) } ->
-                "EMERGENCY_DISPATCH"
             listOf("102", "ambulance", "doctor", "medical emergency", "heart attack").any { q.contains(it) } ->
                 "MEDICAL_EMERGENCY"
+            listOf("112", "police", "rpf", "help me", "attack", "robbery", "emergency").any { q.contains(it) } ->
+                "EMERGENCY_DISPATCH"
             listOf("seat", "berth", "occupying my seat", "someone on my seat").any { q.contains(it) } ->
                 "SEAT_DISPUTE"
             listOf("delay", "status", "where is my train", "running late").any { q.contains(it) } ->

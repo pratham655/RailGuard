@@ -13,12 +13,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.railguard.android.core.alarm.BackgroundRestrictionStatus
 import com.railguard.android.data.model.AuthState
 
 @Composable
 fun DashboardScreen(
     authState: AuthState = AuthState.Guest,
+    activeJourneyCount: Int = 0,
+    hasNotificationPermission: Boolean = true,
+    canScheduleExactAlarms: Boolean = true,
+    backgroundRestrictionStatus: BackgroundRestrictionStatus? = null,
+    onRequestNotificationPermission: () -> Unit = {},
+    onOpenExactAlarmSettings: () -> Unit = {},
+    onOpenBatterySettings: () -> Unit = {},
     onNavigateToDiscovery: () -> Unit,
+    onNavigateToLiveTracking: () -> Unit = {},
     onNavigateToDestinations: () -> Unit = {},
     onNavigateToEmergency: () -> Unit,
     onNavigateToVoice: () -> Unit,
@@ -123,17 +132,51 @@ fun DashboardScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Offline-Resilient Destination Alerts",
+                    text = "Offline-Resilient Destination Alerts ($activeJourneyCount armed)",
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF0F172A),
                     fontSize = 14.sp
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "45m, 20m, and 10m destination wake-up alarms run via Android AlarmManager even through Doze mode.",
+                    text = if (canScheduleExactAlarms) {
+                        "Exact AlarmClock reminders (45m, 20m, 10m, 5m) are enabled and survive Doze mode."
+                    } else {
+                        "Exact alarm permission is unavailable; using inexact RTC_WAKEUP fallback alarms which Android may defer during Doze."
+                    },
                     color = Color(0xFF64748B),
                     fontSize = 12.sp
                 )
+                if (!hasNotificationPermission) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Android 13+ notification permission is denied. Wake-up alerts cannot be shown until granted.",
+                        color = Color(0xFFBE123C),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    TextButton(onClick = onRequestNotificationPermission) {
+                        Text("Allow Notifications", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (!canScheduleExactAlarms) {
+                    TextButton(onClick = onOpenExactAlarmSettings) {
+                        Text("Review Exact Alarm Settings", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (backgroundRestrictionStatus != null && backgroundRestrictionStatus.guidanceMessage.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = backgroundRestrictionStatus.guidanceMessage,
+                        color = Color(0xFF475569),
+                        fontSize = 11.sp
+                    )
+                    if (!backgroundRestrictionStatus.isIgnoringBatteryOptimizations || backgroundRestrictionStatus.isBackgroundRestricted) {
+                        TextButton(onClick = onOpenBatterySettings) {
+                            Text("Battery Optimization Settings (Optional)", fontSize = 11.sp)
+                        }
+                    }
+                }
             }
         }
 
@@ -146,6 +189,17 @@ fun DashboardScreen(
             modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
             Text("Discover Trains & Plan Journey", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Button(
+            onClick = onNavigateToLiveTracking,
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0369A1)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+        ) {
+            Text("Live Train Tracking", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
         }
 
         Spacer(modifier = Modifier.height(10.dp))

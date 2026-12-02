@@ -4,10 +4,11 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 
 from app.api.v1.endpoints.auth import get_optional_current_user
+from app.core.config import settings
 from app.providers.base import BaseRailwayProvider
 from app.providers.factory import get_railway_provider
 from app.repositories.journey import JourneyRepository, get_journey_repository
-from app.schemas.journey import Journey, JourneyCreate
+from app.schemas.journey import Journey, JourneyCreate, JourneyUpdate
 from app.schemas.provenance import DataFreshness, DataProvenance, EnvironmentClassification
 from app.schemas.user import UserResponse
 
@@ -18,10 +19,10 @@ async def get_current_user_id(
     current_user: Optional[UserResponse] = Depends(get_optional_current_user),
     x_passenger_id: Optional[str] = Header(None),
 ) -> str:
-    """Extract authenticated passenger ID from JWT/cookie, fallback to test header, or raise 401."""
+    """Extract authenticated passenger ID from JWT/cookie, fallback to test header in non-prod, or raise 401."""
     if current_user:
         return current_user.user_id
-    if x_passenger_id and x_passenger_id.strip():
+    if settings.ENVIRONMENT.strip().lower() != "production" and x_passenger_id and x_passenger_id.strip():
         return x_passenger_id.strip()
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -159,6 +160,42 @@ async def get_journey(
             detail=f"Journey with ID '{journey_id}' was not found.",
         )
     return journey
+
+
+@router.patch(
+    "/{journey_id}",
+    response_model=Journey,
+    status_code=status.HTTP_200_OK,
+    summary="Update passenger journey",
+    description="Update coach, berth, PNR, active status, or alert preferences for a journey owned by the passenger.",
+)
+async def update_journey(
+    journey_id: str,
+    payload: JourneyUpdate,
+    user_id: str = Depends(get_current_user_id),
+    repo: JourneyRepository = Depends(get_journey_repository),
+) -> Journey:
+    updates = {}
+    if payload.coach is not None:
+        updates["coach"] = payload.coach
+    if payload.berth is not None:
+        updates["berth"] = payload.berth
+    if payload.pnr is not None:
+        updates["pnr"] = payload.pnr
+    if payload.is_active is not None:
+        updates["is_active"] = payload.is_active
+    if payload.current_delay_minutes is not None:
+        updates["current_delay_minutes"] = payload.current_delay_minutes
+    if payload.alert_preferences is not None:
+        updates["alert_preferences"] = payload.alert_preferences.model_dump()
+
+    updated = await repo.update_by_id(journey_id, user_id, updates)
+    if not updated:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Journey with ID '{journey_id}' was not found or belongs to another passenger.",
+        )
+    return updated
 
 
 @router.delete(

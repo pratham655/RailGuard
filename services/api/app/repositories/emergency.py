@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from app.core.config import settings
-from app.core.database import db_manager
+from app.core.database import db_manager, sanitize_error_text
 from app.schemas.emergency import (
     CoverageScope,
     EmergencyCategory,
@@ -170,42 +170,49 @@ class EmergencyRepository:
         data = incident.model_dump()
 
         # Strict Database Persistence Check
-        if settings.ENVIRONMENT == "production" and not db_manager.is_connected:
+        is_prod = settings.ENVIRONMENT.strip().lower() == "production"
+        use_db = db_manager.is_connected and db_manager.db is not None
+        if is_prod and not use_db:
             raise RuntimeError("Database unavailable: Cannot persist emergency incident in production.")
 
-        self._incidents[incident_id] = data
-
-        if db_manager.is_connected and db_manager.db is not None:
+        if use_db:
             try:
                 await db_manager.db.emergency_incidents.update_one(
-                    {"incident_id": incident_id},
+                    {"incident_id": incident_id, "user_id": user_id},
                     {"$set": data},
                     upsert=True,
                 )
+                return incident
             except Exception as exc:
-                if settings.ENVIRONMENT == "production":
-                    raise RuntimeError(f"Database write failure in production: {exc}")
-                logger.warning("Failed to save incident to MongoDB (%s), cached locally in dev mode", exc)
+                safe_err = sanitize_error_text(exc)
+                if is_prod:
+                    raise RuntimeError(f"Database write failure in production: {safe_err}") from exc
+                logger.warning("Failed to save incident to MongoDB (%s), cached locally in dev mode", safe_err)
 
+        self._incidents[incident_id] = data
         return incident
 
     async def list_incidents_by_user(self, user_id: str) -> List[EmergencyIncident]:
-        results: List[EmergencyIncident] = []
-        if db_manager.is_connected and db_manager.db is not None:
+        is_prod = settings.ENVIRONMENT.strip().lower() == "production"
+        use_db = db_manager.is_connected and db_manager.db is not None
+        if is_prod and not use_db:
+            raise RuntimeError("Database unavailable: Cannot list emergency incidents in production.")
+
+        if use_db:
+            results: List[EmergencyIncident] = []
             try:
                 cursor = db_manager.db.emergency_incidents.find({"user_id": user_id}).sort("created_at_utc", -1)
                 async for doc in cursor:
                     doc.pop("_id", None)
                     results.append(EmergencyIncident(**doc))
-                if results:
-                    return results
+                return results
             except Exception as exc:
-                logger.warning("MongoDB find error for incidents: %s", exc)
+                safe_err = sanitize_error_text(exc)
+                if is_prod:
+                    raise RuntimeError(f"Database read failure in production: {safe_err}") from exc
+                logger.warning("MongoDB find error for incidents: %s", safe_err)
 
-        for item in self._incidents.values():
-            if item.get("user_id") == user_id:
-                results.append(EmergencyIncident(**item))
-        return results
+        return [EmergencyIncident(**item) for item in self._incidents.values() if item.get("user_id") == user_id]
 
 
 emergency_repo = EmergencyRepository()

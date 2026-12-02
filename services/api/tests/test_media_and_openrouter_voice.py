@@ -1,6 +1,6 @@
 import base64
 import json
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -454,6 +454,10 @@ async def test_voice_stt_chirp3_model_and_402_error_metadata_handling(monkeypatc
 @pytest.mark.asyncio
 async def test_assistant_greeting_history_followup_and_provenance(monkeypatch):
     monkeypatch.setattr(settings, "OPENROUTER_API_KEY", None)
+    monkeypatch.setattr(
+        "app.providers.railcore.RailCoreRailwayProvider.get_live_train_status",
+        AsyncMock(return_value=None),
+    )
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:

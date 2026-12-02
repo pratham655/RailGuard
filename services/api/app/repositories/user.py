@@ -3,7 +3,8 @@ import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional
 
-from app.core.database import db_manager
+from app.core.config import settings
+from app.core.database import db_manager, sanitize_error_text
 from app.core.security import hash_token
 from app.schemas.user import (
     AccessibilityPreferences,
@@ -38,21 +39,30 @@ class UserRepository:
             created_at_utc=user_dict.get("created_at_utc", datetime.now(timezone.utc).isoformat()),
         )
 
+    @staticmethod
+    def _ensure_db_in_production() -> bool:
+        use_db = db_manager.is_connected and db_manager.db is not None
+        if settings.ENVIRONMENT.strip().lower() == "production" and not use_db:
+            raise RuntimeError("Database unavailable: MongoDB connection is required in production.")
+        return use_db
+
     async def get_by_email(self, email: str) -> Optional[Dict[str, Any]]:
         normalized = email.strip().lower()
-        if db_manager.is_connected and db_manager.db is not None:
+        if self._ensure_db_in_production():
             doc = await db_manager.db.users.find_one({"normalized_email": normalized})
             if doc:
                 doc.pop("_id", None)
                 return doc
+            return None
         return self._users_memory.get(normalized)
 
     async def get_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:
-        if db_manager.is_connected and db_manager.db is not None:
+        if self._ensure_db_in_production():
             doc = await db_manager.db.users.find_one({"user_id": user_id})
             if doc:
                 doc.pop("_id", None)
                 return doc
+            return None
 
         for u in self._users_memory.values():
             if u["user_id"] == user_id:
@@ -60,11 +70,12 @@ class UserRepository:
         return None
 
     async def get_by_google_sub(self, google_sub: str) -> Optional[Dict[str, Any]]:
-        if db_manager.is_connected and db_manager.db is not None:
+        if self._ensure_db_in_production():
             doc = await db_manager.db.users.find_one({"google_sub": google_sub})
             if doc:
                 doc.pop("_id", None)
                 return doc
+            return None
 
         for u in self._users_memory.values():
             if u.get("google_sub") == google_sub:
@@ -103,9 +114,10 @@ class UserRepository:
             "is_active": True,
         }
 
-        if db_manager.is_connected and db_manager.db is not None:
+        if self._ensure_db_in_production():
             await db_manager.db.users.insert_one(user_dict.copy())
-        self._users_memory[normalized_email] = user_dict
+        else:
+            self._users_memory[normalized_email] = user_dict
 
         return user_dict
 
@@ -139,9 +151,10 @@ class UserRepository:
             "is_active": True,
         }
 
-        if db_manager.is_connected and db_manager.db is not None:
+        if self._ensure_db_in_production():
             await db_manager.db.users.insert_one(user_dict.copy())
-        self._users_memory[normalized_email] = user_dict
+        else:
+            self._users_memory[normalized_email] = user_dict
 
         return user_dict
 
@@ -151,8 +164,9 @@ class UserRepository:
             "is_email_verified": True,
             "updated_at_utc": datetime.now(timezone.utc).isoformat(),
         }
-        if db_manager.is_connected and db_manager.db is not None:
+        if self._ensure_db_in_production():
             await db_manager.db.users.update_one({"user_id": user_id}, {"$set": update})
+            return await self.get_by_id(user_id)
         user = await self.get_by_id(user_id)
         if user:
             user.update(update)
@@ -161,8 +175,9 @@ class UserRepository:
 
     async def update_profile(self, user_id: str, update_fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         update_fields["updated_at_utc"] = datetime.now(timezone.utc).isoformat()
-        if db_manager.is_connected and db_manager.db is not None:
+        if self._ensure_db_in_production():
             await db_manager.db.users.update_one({"user_id": user_id}, {"$set": update_fields})
+            return await self.get_by_id(user_id)
         user = await self.get_by_id(user_id)
         if user:
             user.update(update_fields)
@@ -174,8 +189,9 @@ class UserRepository:
             "password_hash": new_password_hash,
             "updated_at_utc": datetime.now(timezone.utc).isoformat(),
         }
-        if db_manager.is_connected and db_manager.db is not None:
-            await db_manager.db.users.update_one({"user_id": user_id}, {"$set": update})
+        if self._ensure_db_in_production():
+            res = await db_manager.db.users.update_one({"user_id": user_id}, {"$set": update})
+            return res.matched_count > 0
         user = await self.get_by_id(user_id)
         if user:
             user.update(update)
@@ -187,7 +203,7 @@ class UserRepository:
         token_h = hash_token(token)
         now_iso = datetime.now(timezone.utc).isoformat()
 
-        if db_manager.is_connected and db_manager.db is not None:
+        if self._ensure_db_in_production():
             user = await db_manager.db.users.find_one({
                 "verification_token_hash": token_h,
                 "verification_token_expires_utc": {"$gt": now_iso},
@@ -198,6 +214,7 @@ class UserRepository:
                     {"$set": {"is_email_verified": True, "verification_token_hash": None, "verification_token_expires_utc": None}}
                 )
                 return True
+            return False
 
         for u in self._users_memory.values():
             if u.get("verification_token_hash") == token_h:
@@ -231,19 +248,21 @@ class UserRepository:
             "ip_address": ip_address,
             "created_at_utc": now.isoformat(),
             "expires_at_utc": expires.isoformat(),
+            "expires_at": expires,
             "is_revoked": False,
         }
 
-        if db_manager.is_connected and db_manager.db is not None:
+        if self._ensure_db_in_production():
             await db_manager.db.user_sessions.insert_one(session_dict.copy())
-        self._sessions_memory[session_id] = session_dict
+        else:
+            self._sessions_memory[session_id] = session_dict
         return session_dict
 
     async def validate_refresh_session(self, refresh_token: str) -> Optional[Dict[str, Any]]:
         token_h = hash_token(refresh_token)
         now_iso = datetime.now(timezone.utc).isoformat()
 
-        if db_manager.is_connected and db_manager.db is not None:
+        if self._ensure_db_in_production():
             doc = await db_manager.db.user_sessions.find_one({
                 "refresh_token_hash": token_h,
                 "is_revoked": False,
@@ -252,15 +271,60 @@ class UserRepository:
             if doc:
                 doc.pop("_id", None)
                 return doc
+            return None
 
         for s in self._sessions_memory.values():
             if s["refresh_token_hash"] == token_h and not s["is_revoked"] and s["expires_at_utc"] > now_iso:
                 return s
         return None
 
+    async def rotate_refresh_session(
+        self,
+        session_id: str,
+        old_refresh_token: str,
+        new_refresh_token: str,
+    ) -> Optional[Dict[str, Any]]:
+        """Atomically rotate a session's refresh token hash so the previous token cannot be replayed."""
+        old_h = hash_token(old_refresh_token)
+        new_h = hash_token(new_refresh_token)
+        now = datetime.now(timezone.utc)
+        now_iso = now.isoformat()
+
+        if self._ensure_db_in_production():
+            doc = await db_manager.db.user_sessions.find_one_and_update(
+                {
+                    "session_id": session_id,
+                    "refresh_token_hash": old_h,
+                    "is_revoked": False,
+                    "expires_at_utc": {"$gt": now_iso},
+                },
+                {
+                    "$set": {
+                        "refresh_token_hash": new_h,
+                        "rotated_at_utc": now_iso,
+                    }
+                },
+                return_document=True,
+            )
+            if doc:
+                doc.pop("_id", None)
+                return doc
+            return None
+
+        s = self._sessions_memory.get(session_id)
+        if s and s["refresh_token_hash"] == old_h and not s["is_revoked"] and s["expires_at_utc"] > now_iso:
+            s["refresh_token_hash"] = new_h
+            s["rotated_at_utc"] = now_iso
+            return s
+        return None
+
     async def revoke_session_by_token(self, refresh_token: str) -> bool:
         token_h = hash_token(refresh_token)
-        if db_manager.is_connected and db_manager.db is not None:
+        for s in self._sessions_memory.values():
+            if s["refresh_token_hash"] == token_h:
+                s["is_revoked"] = True
+
+        if self._ensure_db_in_production():
             result = await db_manager.db.user_sessions.update_many(
                 {"refresh_token_hash": token_h},
                 {"$set": {"is_revoked": True}}
@@ -268,25 +332,25 @@ class UserRepository:
             return result.modified_count > 0
 
         for s in self._sessions_memory.values():
-            if s["refresh_token_hash"] == token_h:
-                s["is_revoked"] = True
+            if s["refresh_token_hash"] == token_h and s["is_revoked"]:
                 return True
         return False
 
     async def revoke_all_user_sessions(self, user_id: str) -> int:
-        if db_manager.is_connected and db_manager.db is not None:
+        mem_count = 0
+        for s in self._sessions_memory.values():
+            if s["user_id"] == user_id and not s["is_revoked"]:
+                s["is_revoked"] = True
+                mem_count += 1
+
+        if self._ensure_db_in_production():
             res = await db_manager.db.user_sessions.update_many(
                 {"user_id": user_id},
                 {"$set": {"is_revoked": True}}
             )
             return res.modified_count
 
-        count = 0
-        for s in self._sessions_memory.values():
-            if s["user_id"] == user_id and not s["is_revoked"]:
-                s["is_revoked"] = True
-                count += 1
-        return count
+        return mem_count
 
     # -----------------------------------------------------------------------
     # Password Reset Flow
@@ -302,25 +366,28 @@ class UserRepository:
             "reset_token_hash": token_h,
             "created_at_utc": now.isoformat(),
             "expires_at_utc": expires.isoformat(),
+            "expires_at": expires,
             "is_used": False,
         }
 
-        if db_manager.is_connected and db_manager.db is not None:
+        if self._ensure_db_in_production():
             await db_manager.db.password_resets.insert_one(doc.copy())
-        self._resets_memory[token_h] = doc
+        else:
+            self._resets_memory[token_h] = doc
         return doc
 
     async def consume_password_reset(self, reset_token: str) -> Optional[str]:
         token_h = hash_token(reset_token)
         now_iso = datetime.now(timezone.utc).isoformat()
 
-        if db_manager.is_connected and db_manager.db is not None:
+        if self._ensure_db_in_production():
             doc = await db_manager.db.password_resets.find_one_and_update(
                 {"reset_token_hash": token_h, "is_used": False, "expires_at_utc": {"$gt": now_iso}},
                 {"$set": {"is_used": True}},
             )
             if doc:
                 return doc["user_id"]
+            return None
 
         doc_mem = self._resets_memory.get(token_h)
         if doc_mem and not doc_mem["is_used"] and doc_mem["expires_at_utc"] > now_iso:
@@ -333,18 +400,25 @@ class UserRepository:
     # -----------------------------------------------------------------------
 
     async def delete_user_and_purge_data(self, user_id: str) -> bool:
-        """Purge user profile, sessions, password resets, and user journeys."""
-        if db_manager.is_connected and db_manager.db is not None:
+        """Purge user profile, sessions, password resets, journeys, shares, and incidents."""
+        if self._ensure_db_in_production():
             await db_manager.db.users.delete_one({"user_id": user_id})
             await db_manager.db.user_sessions.delete_many({"user_id": user_id})
             await db_manager.db.password_resets.delete_many({"user_id": user_id})
             await db_manager.db.journeys.delete_many({"user_id": user_id})
             await db_manager.db.family_shares.delete_many({"user_id": user_id})
+            await db_manager.db.emergency_incidents.delete_many({"user_id": user_id})
 
-        # Memory purge
+        # Memory purge for dev/offline test isolation
         to_del = [email for email, u in self._users_memory.items() if u["user_id"] == user_id]
         for email in to_del:
             del self._users_memory[email]
+        sess_del = [sid for sid, s in self._sessions_memory.items() if s["user_id"] == user_id]
+        for sid in sess_del:
+            del self._sessions_memory[sid]
+        rst_del = [rh for rh, r in self._resets_memory.items() if r["user_id"] == user_id]
+        for rh in rst_del:
+            del self._resets_memory[rh]
         return True
 
 

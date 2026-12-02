@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import List, Optional
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from fastapi import Depends
@@ -19,12 +20,13 @@ class StationRepository:
         if self.db is None:
             return []
         q = query.strip()
+        escaped_q = re.escape(q)
         filter_query = {
             "$or": [
-                {"code": {"$regex": f"^{q}", "$options": "i"}},
-                {"name": {"$regex": q, "$options": "i"}},
-                {"city": {"$regex": q, "$options": "i"}},
-                {"state": {"$regex": q, "$options": "i"}},
+                {"code": {"$regex": f"^{escaped_q}", "$options": "i"}},
+                {"name": {"$regex": escaped_q, "$options": "i"}},
+                {"city": {"$regex": escaped_q, "$options": "i"}},
+                {"state": {"$regex": escaped_q, "$options": "i"}},
             ]
         }
         cursor = self.db.stations.find(filter_query).limit(limit)
@@ -42,6 +44,20 @@ class StationRepository:
             return None
         doc.pop("_id", None)
         return Station(**doc)
+
+    async def get_stations_by_codes(self, codes: List[str]) -> List[Station]:
+        """Batch fetch stations by code list in a single MongoDB query."""
+        if self.db is None or not codes:
+            return []
+        norm_codes = [c.strip().upper() for c in codes if c and c.strip()]
+        if not norm_codes:
+            return []
+        cursor = self.db.stations.find({"code": {"$in": norm_codes}})
+        results: List[Station] = []
+        async for doc in cursor:
+            doc.pop("_id", None)
+            results.append(Station(**doc))
+        return results
 
     async def upsert_station(self, station: Station) -> None:
         if self.db is None:

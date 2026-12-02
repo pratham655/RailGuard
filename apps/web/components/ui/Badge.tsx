@@ -1,12 +1,13 @@
 "use client";
 
 import React from "react";
-import { ShieldCheck, Radio, AlertTriangle, Cpu, Satellite, Database, Clock } from "lucide-react";
+import { ShieldCheck, Radio, AlertTriangle, Cpu, Satellite, Database, Clock, Archive } from "lucide-react";
 
 export type ProvenanceFreshness =
   | "VERIFIED_SCHEDULE"
   | "LIVE_TELEMETRY"
   | "CACHED_VERIFIED_DATA"
+  | "HISTORICAL"
   | "PHONE_GPS"
   | "AI_ESTIMATE"
   | "SANDBOX_MOCK"
@@ -65,6 +66,13 @@ export function ProvenanceBadge({
       bg: "bg-amber-50",
       text: "text-amber-800",
       border: "border-amber-200",
+    },
+    HISTORICAL: {
+      label: sourceLabel || "Historical 2017 Archival",
+      icon: <Archive className="w-3 h-3 text-amber-700" />,
+      bg: "bg-amber-50",
+      text: "text-amber-900",
+      border: "border-amber-300",
     },
     STALE: {
       label: sourceLabel || "Cached Data",

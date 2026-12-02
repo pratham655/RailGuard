@@ -171,9 +171,14 @@ class WikimediaDestinationProvider(BaseDestinationProvider):
 
         try:
             async with httpx.AsyncClient(timeout=4.5, follow_redirects=True) as client:
-                summary_task = self._fetch_city_summary(client, station.city)
-                places_task = self._fetch_nearby_wikipedia_places(client, station.latitude, station.longitude)
-                summary_data, raw_places = await asyncio.gather(summary_task, places_task, return_exceptions=True)
+                city_query = station.city or station.name
+                summary_task = self._fetch_city_summary(client, city_query)
+                if station.latitude is not None and station.longitude is not None:
+                    places_task = self._fetch_nearby_wikipedia_places(client, station.latitude, station.longitude)
+                    summary_data, raw_places = await asyncio.gather(summary_task, places_task, return_exceptions=True)
+                else:
+                    summary_data = await summary_task
+                    raw_places = []
 
                 if isinstance(summary_data, dict):
                     overview_summary = summary_data.get("extract")
@@ -275,12 +280,12 @@ class WikimediaDestinationProvider(BaseDestinationProvider):
         resp = DestinationDiscoveryResponse(
             station_code=station.code,
             station_name=station.name,
-            city=station.city,
-            state=station.state,
+            city=station.city or station.name,
+            state=station.state or "",
             latitude=station.latitude,
             longitude=station.longitude,
             platforms_count=station.platforms_count,
-            overview_title=f"{station.city}, {station.state}",
+            overview_title=f"{station.city or station.name}, {station.state or 'India'}",
             overview_summary=overview_summary,
             hero_image=hero_image,
             wiki_url=wiki_url,

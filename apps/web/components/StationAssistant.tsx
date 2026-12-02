@@ -121,8 +121,20 @@ export function StationAssistant({
 
             <p className="text-xs sm:text-sm text-slate-600">
               {facilities
-                ? `${facilities.platforms_count} Platforms • ${facilities.city || ""} ${facilities.state ? `(${facilities.state})` : ""} • Verified Amenities & Accessibility Directory`
-                : "Querying verified Indian Railways station directory..."}
+                ? (() => {
+                    const platformLabel =
+                      facilities.platforms_count !== null && facilities.platforms_count !== undefined
+                        ? `${facilities.platforms_count} Platforms`
+                        : "Platform count not available";
+                    const locParts = [facilities.city, facilities.state].filter(Boolean);
+                    const locLabel = locParts.length > 0 ? locParts.join(", ") : null;
+                    const dirLabel =
+                      facilities.facilities_verified === false
+                        ? "Station Directory (facility records unavailable)"
+                        : "Listed Amenities & Accessibility Directory";
+                    return [platformLabel, locLabel, dirLabel].filter(Boolean).join(" • ");
+                  })()
+                : "Querying Indian Railways station directory..."}
             </p>
 
             {/* Quick Search Box */}
@@ -150,7 +162,8 @@ export function StationAssistant({
                       className="w-full text-left px-3.5 py-2 hover:bg-sky-50 text-xs flex items-center justify-between transition-colors"
                     >
                       <span className="font-bold text-slate-900">
-                        {stn.name} <span className="font-normal text-slate-500">({stn.city})</span>
+                        {stn.name}
+                        {stn.city ? <span className="font-normal text-slate-500"> ({stn.city})</span> : null}
                       </span>
                       <span className="font-mono text-sky-600 font-bold">{stn.code}</span>
                     </button>
@@ -228,23 +241,30 @@ export function StationAssistant({
         <>
           {/* Tab 1: Amenities */}
           {activeTab === "amenities" && (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {(facilities.amenities || []).map((item, idx) => (
-                <Card key={idx} className="p-5 space-y-2">
-                  <div className="flex items-center gap-2 text-sky-700 font-bold text-sm">
-                    <Coffee className="w-4 h-4 text-sky-600 shrink-0" />
-                    <span>{item.name}</span>
-                  </div>
-                  <p className="text-xs text-slate-600 flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span>{item.location}</span>
-                  </p>
-                  <p className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md w-fit">
-                    {item.operating_hours}
-                  </p>
-                </Card>
-              ))}
-            </div>
+            (facilities.amenities || []).length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {(facilities.amenities || []).map((item, idx) => (
+                  <Card key={idx} className="p-5 space-y-2">
+                    <div className="flex items-center gap-2 text-sky-700 font-bold text-sm">
+                      <Coffee className="w-4 h-4 text-sky-600 shrink-0" />
+                      <span>{item.name}</span>
+                    </div>
+                    <p className="text-xs text-slate-600 flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span>{item.location}</span>
+                    </p>
+                    <p className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md w-fit">
+                      {item.operating_hours}
+                    </p>
+                  </Card>
+                ))}
+              </div>
+            ) : (
+              <Card className="p-6 text-center text-xs text-slate-500 space-y-1">
+                <p className="font-semibold text-slate-700">Station Amenity Records Unavailable</p>
+                <p>No listed amenities are available in the directory for {facilities.station_name} ({facilities.station_code}).</p>
+              </Card>
+            )
           )}
 
           {/* Tab 2: Accessibility */}
@@ -262,7 +282,13 @@ export function StationAssistant({
                   />
                   <span>
                     Wheelchair Assistance & Ramps:{" "}
-                    <strong>{facilities.wheelchair_accessible ? "Listed Available" : "Check Station Office"}</strong>
+                    <strong>
+                      {facilities.wheelchair_accessible === true
+                        ? "Listed Available"
+                        : facilities.wheelchair_accessible === false
+                        ? "Not Listed"
+                        : "Availability unknown"}
+                    </strong>
                   </span>
                 </div>
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
@@ -273,7 +299,13 @@ export function StationAssistant({
                   />
                   <span>
                     Escalators / Concourse Lifts:{" "}
-                    <strong>{facilities.escalators_available ? "Available" : "Check Platform Displays"}</strong>
+                    <strong>
+                      {facilities.escalators_available === true
+                        ? "Available"
+                        : facilities.escalators_available === false
+                        ? "Not Listed"
+                        : "Availability unknown"}
+                    </strong>
                   </span>
                 </div>
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3 sm:col-span-2">
@@ -303,7 +335,10 @@ export function StationAssistant({
                 <div className="flex items-center gap-2 font-bold text-sky-900 text-sm">
                   <Train className="w-4 h-4 text-sky-600" />
                   <span>
-                    {facilities.station_name} ({facilities.station_code}) — {facilities.platforms_count} Active Platform(s)
+                    {facilities.station_name} ({facilities.station_code}) —{" "}
+                    {facilities.platforms_count !== null && facilities.platforms_count !== undefined
+                      ? `${facilities.platforms_count} Platform(s)`
+                      : "Platform count not available"}
                   </span>
                 </div>
                 <p className="leading-relaxed">{facilities.coach_position_indicators}</p>

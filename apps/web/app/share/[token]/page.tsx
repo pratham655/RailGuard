@@ -1,24 +1,38 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useParams } from "next/navigation";
 import {
-  Train,
-  MapPin,
-  Clock,
   Shield,
   Radio,
-  AlertTriangle,
   RefreshCw,
-  ExternalLink,
   Lock,
-  ArrowRight,
   HeartHandshake,
+  Clock,
+  AlertTriangle,
 } from "lucide-react";
 import { getPublicFamilyTracking, PublicFamilyTrackingView } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { ProvenanceBadge, StatusPill } from "@/components/ui/Badge";
+import { ProvenanceBadge, ProvenanceFreshness, StatusPill } from "@/components/ui/Badge";
+
+function formatFamilyIst(raw?: string | null): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const dt = new Date(raw.trim());
+  if (Number.isNaN(dt.getTime())) return raw.trim();
+  try {
+    return (
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(dt) + " IST"
+    );
+  } catch {
+    return raw;
+  }
+}
 
 export default function FamilySharePublicPage() {
   const params = useParams();
@@ -27,37 +41,58 @@ export default function FamilySharePublicPage() {
   const [trackingData, setTrackingData] = useState<PublicFamilyTrackingView | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(false);
   const [errorStatus, setErrorStatus] = useState<"expired_or_invalid" | "network_error" | null>(null);
 
-  const fetchTracking = async (isManualRefresh = false) => {
-    if (!token) {
-      setErrorStatus("expired_or_invalid");
-      setIsLoading(false);
-      return;
-    }
-
-    if (isManualRefresh) setIsRefreshing(true);
-    else setIsLoading(true);
-
-    try {
-      const data = await getPublicFamilyTracking(token);
-      if (data) {
-        setTrackingData(data);
-        setErrorStatus(null);
-      } else {
+  const fetchTracking = useCallback(
+    async (isManualRefresh = false) => {
+      if (!token) {
         setErrorStatus("expired_or_invalid");
+        setIsLoading(false);
+        return;
       }
-    } catch {
-      setErrorStatus("network_error");
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
-    }
-  };
+
+      if (isManualRefresh) setIsRefreshing(true);
+      else setIsLoading(true);
+
+      try {
+        const data = await getPublicFamilyTracking(token);
+        if (data) {
+          setTrackingData(data);
+          setErrorStatus(null);
+        } else {
+          setErrorStatus("expired_or_invalid");
+        }
+      } catch {
+        setErrorStatus("network_error");
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [token]
+  );
 
   useEffect(() => {
-    fetchTracking();
-  }, [token]);
+    void fetchTracking();
+  }, [fetchTracking]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    if (trackingData && (trackingData.current_status === "ARRIVED" || trackingData.current_status === "CANCELLED")) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void fetchTracking(true);
+    }, 120_000);
+    return () => window.clearInterval(timer);
+  }, [autoRefresh, trackingData, fetchTracking]);
+
+  const delayMins = trackingData?.current_delay_minutes;
+  const formattedEta = formatFamilyIst(trackingData?.destination_eta);
+  const formattedUpdated = formatFamilyIst(trackingData?.last_reported_time_utc);
+  const isUnavailable = trackingData?.data_freshness === "UNAVAILABLE" || trackingData?.current_status === "UNAVAILABLE";
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col">
@@ -80,8 +115,19 @@ export default function FamilySharePublicPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAutoRefresh((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors ${
+                autoRefresh
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-800"
+                  : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
+              }`}
+            >
+              {autoRefresh ? "Auto: 2m ON" : "Auto: OFF"}
+            </button>
             <Button
-              onClick={() => fetchTracking(true)}
+              onClick={() => void fetchTracking(true)}
               disabled={isLoading || isRefreshing}
               variant="outline"
               size="sm"
@@ -116,6 +162,12 @@ export default function FamilySharePublicPage() {
               </p>
             </div>
           </Card>
+        ) : errorStatus === "network_error" ? (
+          <Card className="p-8 text-center max-w-md mx-auto space-y-3">
+            <AlertTriangle className="w-8 h-8 text-amber-600 mx-auto" />
+            <h2 className="text-lg font-bold text-slate-900">Unable to Reach Tracking Service</h2>
+            <p className="text-xs text-slate-500">Please check your connection and try refreshing.</p>
+          </Card>
         ) : trackingData ? (
           <div className="space-y-6">
             {/* Passenger Journey Status Hero */}
@@ -134,21 +186,58 @@ export default function FamilySharePublicPage() {
                     {trackingData.boarding_station} → {trackingData.destination_station}
                   </h1>
                   <p className="text-xs text-slate-600 mt-1">
-                    Approaching: <strong className="text-slate-800">{trackingData.current_station}</strong>
+                    {trackingData.current_station ? (
+                      <>
+                        Last reported: <strong className="text-slate-800">{trackingData.current_station}</strong>
+                      </>
+                    ) : (
+                      <span>Live station position currently unavailable</span>
+                    )}
+                    {trackingData.next_station ? ` • Next: ${trackingData.next_station}` : ""}
                   </p>
                 </div>
 
                 <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
                   <div className="text-right">
                     <div className="text-xs text-slate-500 font-medium">Arrival Estimate</div>
-                    <div className="text-xl font-black text-teal-800">{trackingData.destination_eta}</div>
+                    <div className="text-xl font-black text-teal-800">
+                      {formattedEta || "Unavailable"}
+                    </div>
                   </div>
                   <StatusPill
-                    status={trackingData.current_delay_minutes > 15 ? "warning" : "success"}
-                    label={trackingData.current_delay_minutes > 0 ? `+${trackingData.current_delay_minutes} min Delay` : "On Time"}
+                    status={
+                      isUnavailable
+                        ? "warning"
+                        : delayMins !== null && delayMins !== undefined && delayMins > 15
+                        ? "warning"
+                        : "success"
+                    }
+                    label={
+                      delayMins === null || delayMins === undefined
+                        ? `Status: ${trackingData.current_status}`
+                        : delayMins > 0
+                        ? `+${delayMins} min Delay`
+                        : "On Time"
+                    }
                   />
                 </div>
               </div>
+
+              {trackingData.is_stale && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>
+                    Showing stale cached telemetry{formattedUpdated ? ` from ${formattedUpdated}` : ""}
+                    {trackingData.unavailable_reason ? ` (${trackingData.unavailable_reason})` : ""}.
+                  </span>
+                </div>
+              )}
+
+              {(trackingData.cancellation_message || trackingData.diversion_details) && (
+                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900">
+                  {trackingData.cancellation_message || trackingData.diversion_details}
+                </div>
+              )}
 
               {/* Progress Summary */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
@@ -158,9 +247,11 @@ export default function FamilySharePublicPage() {
                 </div>
                 <div className="p-3.5 rounded-xl bg-teal-50/80 border border-teal-200/80">
                   <span className="text-[11px] text-teal-800 font-bold uppercase flex items-center gap-1">
-                    <Radio className="w-3.5 h-3.5 text-teal-600 animate-pulse" /> Current Halting Sector
+                    <Radio className="w-3.5 h-3.5 text-teal-600" /> Current Status ({trackingData.current_status})
                   </span>
-                  <p className="font-bold text-slate-900 text-sm mt-0.5">{trackingData.current_station}</p>
+                  <p className="font-bold text-slate-900 text-sm mt-0.5">
+                    {trackingData.current_station || "Telemetry Unavailable"}
+                  </p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-white border border-slate-200">
                   <span className="text-[11px] text-slate-400 font-bold uppercase">To Destination</span>
@@ -177,7 +268,9 @@ export default function FamilySharePublicPage() {
                   <strong>Privacy Guardian:</strong> {trackingData.privacy_notice}
                 </span>
               </div>
-              <ProvenanceBadge freshness={trackingData.data_freshness as any || "LIVE_TELEMETRY"} />
+              <ProvenanceBadge
+                freshness={(trackingData.data_freshness as ProvenanceFreshness) || "UNAVAILABLE"}
+              />
             </div>
           </div>
         ) : null}

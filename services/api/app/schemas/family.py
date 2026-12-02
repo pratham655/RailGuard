@@ -1,5 +1,7 @@
-from typing import List, Optional
+from typing import Optional
 from pydantic import BaseModel, Field
+
+from app.schemas.provenance import DataProvenance
 
 
 class FamilyShareCreate(BaseModel):
@@ -14,11 +16,12 @@ class FamilyShareRecord(BaseModel):
     user_id: str
     train_number: str
     train_name: str
+    journey_date: Optional[str] = None
     boarding_station: str
     destination_station: str
-    current_status: str
-    current_delay_minutes: int
-    destination_eta: str
+    current_status: Optional[str] = None
+    current_delay_minutes: Optional[int] = None
+    destination_eta: Optional[str] = None
     created_at_utc: str
     expires_at_utc: str
     is_revoked: bool = False
@@ -30,13 +33,21 @@ class PublicFamilyTrackingView(BaseModel):
     share_token: str
     train_number: str
     train_name: str
+    journey_date: Optional[str] = None
     boarding_station: str
     destination_station: str
-    current_station: str
-    destination_eta: str
-    current_delay_minutes: int
-    last_reported_time_utc: str
+    current_status: str = "UNAVAILABLE"
+    current_station: Optional[str] = None
+    next_station: Optional[str] = None
+    destination_eta: Optional[str] = None
+    current_delay_minutes: Optional[int] = None
+    last_reported_time_utc: Optional[str] = None
     expires_at_utc: str
     is_active: bool
-    data_freshness: str
+    is_stale: bool = False
+    unavailable_reason: Optional[str] = None
+    cancellation_message: Optional[str] = None
+    diversion_details: Optional[str] = None
+    data_freshness: str = "UNAVAILABLE"
+    telemetry_provenance: Optional[DataProvenance] = None
     privacy_notice: str = "Passenger-controlled live journey sharing. Historical breadcrumbs purged automatically."

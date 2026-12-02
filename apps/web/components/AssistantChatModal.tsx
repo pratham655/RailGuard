@@ -46,7 +46,7 @@ function makeWelcomeMessage(activeTrainNumber?: string): Message {
     sender: "assistant",
     text: activeTrainNumber
       ? `Hello! I am RailGuard AI Assistant. Ask me about Train ${activeTrainNumber}, station amenities, destination places, or safety helplines.`
-      : "Hello! I am RailGuard AI Assistant. Ask about verified train schedules, station facilities, destination attractions, or railway helplines (139 / 112).",
+      : "Hello! I am RailGuard AI Assistant. Ask about train schedules (curated verified or 2017 historical baseline), station facilities, destination attractions, or railway helplines (139 / 112).",
     modelUsed: "grounded-system",
   };
 }
@@ -318,7 +318,7 @@ export function AssistantChatModal({
                   } else if (tools.includes("get_cached_railway_telemetry")) {
                     sourceText = "Source: Cached Verified Railway Telemetry";
                   } else if (tools.includes("get_verified_schedule_catalogue")) {
-                    sourceText = "Source: Verified Schedule Directory (Live telemetry unavailable or not requested)";
+                    sourceText = "Source: Railway Schedule Directory (Live telemetry unavailable or not requested)";
                   } else if (tools.includes("get_destination_discovery_provider")) {
                     sourceText = "Source: Destination Knowledge & Station Directory";
                   } else if (tools.includes("get_emergency_directory")) {

@@ -63,9 +63,9 @@ class DestinationDiscoveryResponse(BaseModel):
     station_name: str
     city: str
     state: str
-    latitude: float
-    longitude: float
-    platforms_count: int
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    platforms_count: Optional[int] = None
     overview_title: str
     overview_summary: Optional[str] = None
     hero_image: Optional[MediaAttribution] = None

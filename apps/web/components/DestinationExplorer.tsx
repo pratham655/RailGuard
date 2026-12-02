@@ -68,6 +68,8 @@ export function DestinationExplorer({
   const [destination, setDestination] = useState<DestinationDiscoveryResponse | null>(null);
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [isLoading, setIsLoading] = useState(false);
+  const [isSearchingHubs, setIsSearchingHubs] = useState(false);
+  const [hubSearchStatus, setHubSearchStatus] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Sync if user changes active journey destination externally
@@ -113,11 +115,22 @@ export function DestinationExplorer({
 
   const handleHubSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchQuery.trim()) return;
-    const matches = await searchDestinations(searchQuery.trim());
-    setFeaturedHubs(matches);
-    if (matches.length > 0) {
-      setStationCode(matches[0].code);
+    const q = searchQuery.trim();
+    if (!q) return;
+    setIsSearchingHubs(true);
+    setHubSearchStatus(null);
+    try {
+      const matches = await searchDestinations(q);
+      setFeaturedHubs(matches);
+      if (matches.length > 0) {
+        setStationCode(matches[0].code);
+      } else {
+        setHubSearchStatus(`No railway destination stations matched "${q}". Try another city or station code.`);
+      }
+    } catch (err: any) {
+      setHubSearchStatus(err?.message || "Failed to search destination hubs.");
+    } finally {
+      setIsSearchingHubs(false);
     }
   };
 
@@ -165,11 +178,18 @@ export function DestinationExplorer({
                 className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-white border border-slate-300 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-500"
               />
             </div>
-            <Button type="submit" variant="primary" size="md">
-              Go
+            <Button type="submit" variant="primary" size="md" disabled={isSearchingHubs}>
+              {isSearchingHubs ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Go"}
             </Button>
           </form>
         </div>
+
+        {hubSearchStatus && (
+          <div className="px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>{hubSearchStatus}</span>
+          </div>
+        )}
 
         {/* Dynamic Hub Switcher Strip from Backend Station Directory */}
         {featuredHubs.length > 0 && (
@@ -185,7 +205,7 @@ export function DestinationExplorer({
                     : "bg-white text-slate-700 border-slate-200 hover:border-orange-300"
                 }`}
               >
-                <span>{hub.city}</span>
+                <span>{hub.city || hub.name}</span>
                 <span className={`font-mono text-[10px] ${stationCode === hub.code ? "text-orange-100" : "text-slate-400"}`}>
                   {hub.code}
                 </span>
@@ -208,6 +228,22 @@ export function DestinationExplorer({
           <p className="text-xs font-medium">Loading destination overview and nearby landmarks from open knowledge feeds...</p>
         </div>
       ) : destination ? (
+        (() => {
+          const hasCoords =
+            typeof destination.latitude === "number" &&
+            typeof destination.longitude === "number" &&
+            Number.isFinite(destination.latitude) &&
+            Number.isFinite(destination.longitude);
+          const displayCity = destination.city || destination.station_name;
+          const platformText =
+            destination.platforms_count !== null && destination.platforms_count !== undefined
+              ? `${destination.platforms_count} Platforms`
+              : "Platform count unavailable";
+          const coordText = hasCoords
+            ? ` at coordinates ${destination.latitude!.toFixed(4)}°N, ${destination.longitude!.toFixed(4)}°E.`
+            : ". Location coordinates unavailable in the station directory.";
+
+          return (
         <div className="space-y-6">
           {/* Travel Magazine Overview Card */}
           <Card variant="elevated" className="overflow-hidden">
@@ -226,7 +262,7 @@ export function DestinationExplorer({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200 text-[11px] font-bold">
                       <MapPin className="w-3.5 h-3.5 text-teal-600" />
-                      {destination.station_name} ({destination.station_code}) • {destination.platforms_count} Platforms
+                      {destination.station_name} ({destination.station_code}) • {platformText}
                     </span>
                     <ProvenanceBadge freshness={(destination.provenance?.freshness as any) || "VERIFIED_SCHEDULE"} sourceLabel="Open Knowledge + Station DB" />
                   </div>
@@ -235,9 +271,16 @@ export function DestinationExplorer({
                     {destination.overview_title}
                   </h2>
 
+                  {!hasCoords && (
+                    <div className="px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 text-xs flex items-center gap-2">
+                      <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <span>Location coordinates unavailable for {destination.station_code}; distance-based landmark discovery is disabled.</span>
+                    </div>
+                  )}
+
                   <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
                     {destination.overview_summary ||
-                      `${destination.city} (${destination.state}) is served directly by ${destination.station_name} (${destination.station_code}) at coordinates ${destination.latitude.toFixed(4)}°N, ${destination.longitude.toFixed(4)}°E.`}
+                      `${displayCity}${destination.state ? ` (${destination.state})` : ""} is served directly by ${destination.station_name} (${destination.station_code})${coordText}`}
                   </p>
                 </div>
 
@@ -250,7 +293,7 @@ export function DestinationExplorer({
                         leftIcon={<Compass className="w-3.5 h-3.5" />}
                         onClick={() => onPlanJourneyTo(destination.station_code)}
                       >
-                        Find Trains to {destination.city}
+                        Find Trains to {displayCity}
                       </Button>
                     )}
                     {onToggleSavePlace && (
@@ -269,7 +312,7 @@ export function DestinationExplorer({
                             id: `city_${destination.station_code}`,
                             title: destination.overview_title,
                             station_code: destination.station_code,
-                            city: destination.city,
+                            city: displayCity,
                             category: "Destination Hub",
                             summary: destination.overview_summary,
                             official_url: destination.wiki_url,
@@ -406,7 +449,7 @@ export function DestinationExplorer({
                                   id: place.id,
                                   title: place.title,
                                   station_code: destination.station_code,
-                                  city: destination.city,
+                                  city: displayCity,
                                   category: place.category,
                                   summary: place.summary,
                                   distance_km: place.straight_line_distance_km,
@@ -473,12 +516,16 @@ export function DestinationExplorer({
             <div className="space-y-1">
               <p className="font-bold">Data Provenance & External API Notice</p>
               <p className="text-sky-800/90">
-                City overviews, landmark coordinates, and photography attributions come from open knowledge feeds (Wikipedia/Wikimedia Commons) combined with Haversine distance from verified railway station coordinates.{" "}
+                {hasCoords
+                  ? "City overviews, landmark coordinates, and photography attributions come from open knowledge feeds (Wikipedia/Wikimedia Commons) combined with Haversine distance from verified railway station coordinates."
+                  : "Location coordinates are unavailable for this station in the directory, so straight-line distances cannot be computed. Open knowledge overviews are fetched when available."}{" "}
                 {destination.capabilities.missing_credentials_note}
               </p>
             </div>
           </div>
         </div>
+          );
+        })()
       ) : null}
     </div>
   );

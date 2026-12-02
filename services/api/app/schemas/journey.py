@@ -23,6 +23,15 @@ class JourneyCreate(BaseModel):
     alert_preferences: AlertPreferences = Field(default_factory=AlertPreferences)
 
 
+class JourneyUpdate(BaseModel):
+    coach: Optional[str] = Field(None, description="Updated coach number")
+    berth: Optional[str] = Field(None, description="Updated berth number")
+    pnr: Optional[str] = Field(None, description="Updated 10-digit PNR reference")
+    is_active: Optional[bool] = None
+    current_delay_minutes: Optional[int] = Field(None, ge=0)
+    alert_preferences: Optional[AlertPreferences] = None
+
+
 class Journey(BaseModel):
     journey_id: str = Field(..., description="Unique journey identifier (UUID)")
     user_id: str = Field(..., description="Passenger account identifier")

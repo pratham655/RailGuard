@@ -28,16 +28,40 @@ export interface DataProvenance {
   environment: "production" | "staging" | "sandbox" | "development";
 }
 
+export type CatalogueStatus = "DATABASE_BACKED" | "STARTER_FALLBACK_ONLY" | "UNAVAILABLE";
+
 export interface Train {
   train_number: string;
   train_name: string;
   train_type: string;
   origin_station_code: string;
   destination_station_code: string;
+  aliases?: string[];
   operating_days: string[];
+  operating_days_verified?: boolean;
   classes: string[];
   total_distance_km: number;
+  is_historical_archival?: boolean;
+  dataset_version?: string;
+  last_verified_utc?: string;
+  data_freshness?: string;
+  source?: string;
   provenance: DataProvenance;
+}
+
+export interface TrainSearchResponse {
+  total: number;
+  query: string;
+  results: Train[];
+  total_matching?: number;
+  page?: number;
+  limit?: number;
+  total_pages?: number;
+  has_next?: boolean;
+  has_previous?: boolean;
+  catalogue_status?: CatalogueStatus;
+  catalogue_trains_count?: number;
+  status_detail?: string;
 }
 
 export interface TrainDiscoverItem extends Train {
@@ -58,6 +82,15 @@ export interface TrainDiscoverResponse {
   total: number;
   categories: string[];
   results: TrainDiscoverItem[];
+  total_matching?: number;
+  page?: number;
+  limit?: number;
+  total_pages?: number;
+  has_next?: boolean;
+  has_previous?: boolean;
+  catalogue_status?: CatalogueStatus;
+  catalogue_trains_count?: number;
+  status_detail?: string;
 }
 
 export interface StationHalt {
@@ -78,17 +111,24 @@ export interface TrainRoute {
   destination_station_code: string;
   halts: StationHalt[];
   total_halts: number;
+  is_historical_archival?: boolean;
+  dataset_version?: string;
+  last_verified_utc?: string;
+  data_freshness?: string;
+  source?: string;
   provenance: DataProvenance;
 }
 
 export interface Station {
   code: string;
   name: string;
-  city: string;
-  state: string;
-  latitude: number;
-  longitude: number;
-  platforms_count: number;
+  city?: string | null;
+  state?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  platforms_count?: number | null;
+  coords_verified?: boolean;
+  is_historical_archival?: boolean;
   facilities: string[];
   provenance: DataProvenance;
 }
@@ -102,22 +142,26 @@ export interface StationAmenityDetail {
 export interface StationFacilitiesResponse {
   station_code: string;
   station_name: string;
-  city?: string;
-  state?: string;
-  latitude?: number;
-  longitude?: number;
-  platforms_count: number;
+  city?: string | null;
+  state?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  platforms_count?: number | null;
+  coords_verified?: boolean;
+  is_historical_archival?: boolean;
   facilities: string[];
-  wheelchair_accessible: boolean;
-  medical_booth: boolean;
-  cloak_room: boolean;
-  food_plaza: boolean;
-  escalators_available: boolean;
-  lounge_available?: boolean;
+  facilities_verified?: boolean;
+  facilities_status?: "AVAILABLE" | "UNAVAILABLE" | string;
+  wheelchair_accessible?: boolean | null;
+  medical_booth?: boolean | null;
+  cloak_room?: boolean | null;
+  food_plaza?: boolean | null;
+  escalators_available?: boolean | null;
+  lounge_available?: boolean | null;
   accessibility?: {
-    wheelchair_ramps: boolean;
-    tactile_paths: boolean;
-    escalators_available: boolean;
+    wheelchair_ramps?: boolean | null;
+    tactile_paths?: boolean | null;
+    escalators_available?: boolean | null;
     divyangjan_support?: string;
   };
   amenities?: StationAmenityDetail[];
@@ -154,27 +198,91 @@ export interface JourneyResponse {
   provenance: DataProvenance;
 }
 
+export type TrackingUnavailableReason =
+  | "RATE_LIMITED"
+  | "QUOTA_EXHAUSTED"
+  | "TIMEOUT"
+  | "NOT_RUNNING_ON_DATE"
+  | "UNLISTED_TRAIN"
+  | "NETWORK_ERROR"
+  | "INVALID_TRAIN_NUMBER"
+  | "UPSTREAM_ERROR"
+  | "UNAVAILABLE";
+
+export interface LiveStationHalt {
+  station_code: string;
+  station_name: string;
+  sequence?: number | null;
+  day?: number | null;
+  scheduled_arrival?: string | null;
+  scheduled_departure?: string | null;
+  eta?: string | null;
+  etd?: string | null;
+  delay_arrival_minutes?: number | null;
+  delay_departure_minutes?: number | null;
+  halt_minutes?: number | null;
+  distance_km?: number | null;
+  platform_number?: string | null;
+  has_arrived: boolean;
+  has_departed: boolean;
+  is_diverted: boolean;
+  timing_basis?: string | null;
+  status: "DEPARTED" | "AT_STATION" | "UPCOMING" | "CANCELLED" | "DIVERTED" | string;
+}
+
 export interface LiveTrainStatus {
   train_number: string;
   train_name: string;
   journey_date: string;
   current_status: string;
-  last_reported_station_code: string;
-  last_reported_station_name: string;
-  last_reported_time: string;
-  next_station_code: string;
-  next_station_name: string;
-  next_station_distance_km: number;
-  next_station_eta: string;
-  destination_eta: string;
-  current_delay_minutes: number;
-  route_progress_percentage: number;
-  speed_kmh: number;
+  status_text?: string | null;
+  last_reported_station_code?: string | null;
+  last_reported_station_name?: string | null;
+  last_reported_time?: string | null;
+  next_station_code?: string | null;
+  next_station_name?: string | null;
+  next_station_distance_km?: number | null;
+  next_station_eta?: string | null;
+  next_station_etd?: string | null;
+  next_station_scheduled_arrival?: string | null;
+  next_station_delay_minutes?: number | null;
+  platform_number?: string | null;
+  timing_basis?: string | null;
+  destination_eta?: string | null;
+  current_delay_minutes?: number | null;
+  rescheduled_minutes?: number | null;
+  route_progress_percentage?: number | null;
+  speed_kmh?: number | null;
   is_cancelled: boolean;
   is_diverted: boolean;
-  reported_latitude?: number;
-  reported_longitude?: number;
+  cancellation_message?: string | null;
+  diversion_details?: string | null;
+  confidence?: unknown;
+  is_stale?: boolean;
+  unavailable_reason?: string | null;
+  live_halts?: LiveStationHalt[];
+  reported_latitude?: number | null;
+  reported_longitude?: number | null;
   provenance: DataProvenance;
+}
+
+export interface LiveTrackingErrorInfo {
+  reason: TrackingUnavailableReason | string;
+  message: string;
+  retry_after_seconds?: number | null;
+  telemetry_freshness?: string;
+  route_provenance?: {
+    train_number?: string;
+    freshness?: string;
+    is_historical_archival?: boolean;
+    dataset_version?: string | null;
+    source?: string | null;
+  } | null;
+}
+
+export interface LiveTrackingLookupResult {
+  status: LiveTrainStatus | null;
+  error: LiveTrackingErrorInfo | null;
 }
 
 export interface EmergencyContact {
@@ -193,11 +301,12 @@ export interface FamilyShareResponse {
   user_id: string;
   train_number: string;
   train_name: string;
+  journey_date?: string | null;
   boarding_station: string;
   destination_station: string;
-  current_status: string;
-  current_delay_minutes: number;
-  destination_eta: string;
+  current_status?: string | null;
+  current_delay_minutes?: number | null;
+  destination_eta?: string | null;
   created_at_utc: string;
   expires_at_utc: string;
   is_revoked: boolean;
@@ -209,15 +318,23 @@ export interface PublicFamilyTrackingView {
   share_token: string;
   train_number: string;
   train_name: string;
+  journey_date?: string | null;
   boarding_station: string;
   destination_station: string;
-  current_station: string;
-  destination_eta: string;
-  current_delay_minutes: number;
-  last_reported_time_utc: string;
+  current_status: string;
+  current_station?: string | null;
+  next_station?: string | null;
+  destination_eta?: string | null;
+  current_delay_minutes?: number | null;
+  last_reported_time_utc?: string | null;
   expires_at_utc: string;
   is_active: boolean;
+  is_stale?: boolean;
+  unavailable_reason?: string | null;
+  cancellation_message?: string | null;
+  diversion_details?: string | null;
   data_freshness: string;
+  telemetry_provenance?: DataProvenance | null;
   privacy_notice: string;
 }
 
@@ -262,11 +379,11 @@ export interface LocalExperienceItem {
 export interface DestinationDiscoveryResponse {
   station_code: string;
   station_name: string;
-  city: string;
-  state: string;
-  latitude: number;
-  longitude: number;
-  platforms_count: number;
+  city?: string | null;
+  state?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  platforms_count?: number | null;
   overview_title: string;
   overview_summary?: string | null;
   hero_image?: MediaAttribution | null;
@@ -316,11 +433,17 @@ export interface CoachLayout {
 export interface DynamicAlertReschedule {
   journey_id: string;
   train_number: string;
-  original_eta_utc: string;
-  recalculated_eta_utc: string;
-  delay_offset_minutes: number;
+  journey_date?: string | null;
+  boarding_station_code?: string | null;
+  destination_station_code?: string | null;
+  available?: boolean;
+  unavailable_reason?: string | null;
+  original_eta_utc?: string | null;
+  recalculated_eta_utc?: string | null;
+  delay_offset_minutes?: number | null;
   alert_triggers_epoch_millis: Record<string, number>;
   reschedule_reason: string;
+  telemetry_provenance?: DataProvenance | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -345,12 +468,38 @@ function getAuthHeaders(includeContentType = true): Record<string, string> {
 // API Methods
 // ---------------------------------------------------------------------------
 
-export async function searchTrains(query: string): Promise<Train[]> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/trains/search?q=${encodeURIComponent(query)}`);
+let lastTrainSearchMeta: Omit<TrainSearchResponse, "results"> | null = null;
+
+export function getLastTrainSearchMeta(): Omit<TrainSearchResponse, "results"> | null {
+  return lastTrainSearchMeta;
+}
+
+export async function searchTrainsPaginated(
+  query: string,
+  page = 1,
+  limit = 24
+): Promise<TrainSearchResponse> {
+  const params = new URLSearchParams({
+    q: query,
+    page: String(page),
+    limit: String(limit),
+  });
+  const res = await fetch(`${API_BASE_URL}/api/v1/trains/search?${params.toString()}`);
+  if (res.status === 503) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Railway catalogue database is currently unavailable.");
+  }
   if (!res.ok) {
     throw new Error(`Train search failed: ${res.statusText}`);
   }
-  const data = await res.json();
+  const data: TrainSearchResponse = await res.json();
+  const { results: _ignored, ...meta } = data;
+  lastTrainSearchMeta = meta;
+  return data;
+}
+
+export async function searchTrains(query: string): Promise<Train[]> {
+  const data = await searchTrainsPaginated(query, 1, 24);
   return data.results || [];
 }
 
@@ -361,6 +510,9 @@ export async function discoverTrains(filters: {
   category?: string;
   departure_window?: string;
   max_duration_minutes?: number;
+  include_historical?: boolean;
+  page?: number;
+  limit?: number;
 }): Promise<TrainDiscoverResponse> {
   const params = new URLSearchParams();
   if (filters.q) params.set("q", filters.q);
@@ -369,8 +521,15 @@ export async function discoverTrains(filters: {
   if (filters.category && filters.category !== "All") params.set("category", filters.category);
   if (filters.departure_window && filters.departure_window !== "all") params.set("departure_window", filters.departure_window);
   if (filters.max_duration_minutes) params.set("max_duration_minutes", String(filters.max_duration_minutes));
+  if (filters.include_historical !== undefined) params.set("include_historical", String(filters.include_historical));
+  if (filters.page) params.set("page", String(filters.page));
+  if (filters.limit) params.set("limit", String(filters.limit));
 
   const res = await fetch(`${API_BASE_URL}/api/v1/trains/discover?${params.toString()}`);
+  if (res.status === 503) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Railway catalogue database is currently unavailable.");
+  }
   if (!res.ok) {
     throw new Error(`Failed to discover trains (${res.status})`);
   }
@@ -410,16 +569,63 @@ export async function getStationFacilities(code: string): Promise<StationFacilit
   return res.json();
 }
 
-export async function getLiveTrainStatus(trainNumber: string, journeyDate?: string): Promise<LiveTrainStatus | null> {
+export async function getLiveTrainStatusDetailed(
+  trainNumber: string,
+  journeyDate?: string
+): Promise<LiveTrackingLookupResult> {
   const query = journeyDate ? `?journey_date=${encodeURIComponent(journeyDate)}` : "";
-  const res = await fetch(`${API_BASE_URL}/api/v1/tracking/${encodeURIComponent(trainNumber)}${query}`);
-  if (res.status === 503 || res.status === 404 || res.status === 429) {
-    return null;
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/v1/tracking/${encodeURIComponent(trainNumber)}${query}`);
+    if (res.ok) {
+      const data: LiveTrainStatus = await res.json();
+      return { status: data, error: null };
+    }
+
+    const retryHeader = res.headers.get("Retry-After");
+    const retrySecs = retryHeader && /^\d+$/.test(retryHeader.trim()) ? Number(retryHeader.trim()) : null;
+    const body = await res.json().catch(() => ({}));
+    const errObj = body?.error;
+    const reason: string =
+      errObj?.reason ||
+      (res.status === 429
+        ? "RATE_LIMITED"
+        : res.status === 404
+        ? "NOT_RUNNING_ON_DATE"
+        : res.status === 400
+        ? "INVALID_TRAIN_NUMBER"
+        : "UNAVAILABLE");
+    const message: string =
+      errObj?.message ||
+      body?.detail ||
+      `Live railway telemetry is unavailable (${res.status}).`;
+
+    return {
+      status: null,
+      error: {
+        reason,
+        message,
+        retry_after_seconds: errObj?.retry_after_seconds ?? retrySecs,
+        telemetry_freshness: errObj?.telemetry_freshness || "UNAVAILABLE",
+        route_provenance: errObj?.route_provenance ?? null,
+      },
+    };
+  } catch {
+    return {
+      status: null,
+      error: {
+        reason: "NETWORK_ERROR",
+        message: "Unable to reach live tracking service. Check your connection.",
+        retry_after_seconds: null,
+        telemetry_freshness: "UNAVAILABLE",
+        route_provenance: null,
+      },
+    };
   }
-  if (!res.ok) {
-    throw new Error(`Live tracking request failed (${res.status})`);
-  }
-  return res.json();
+}
+
+export async function getLiveTrainStatus(trainNumber: string, journeyDate?: string): Promise<LiveTrainStatus | null> {
+  const res = await getLiveTrainStatusDetailed(trainNumber, journeyDate);
+  return res.status;
 }
 
 export async function createJourney(payload: JourneyCreatePayload): Promise<JourneyResponse> {
@@ -573,6 +779,9 @@ export async function getCoachLayout(coachType = "LHB_3AC"): Promise<CoachLayout
 }
 
 export async function recalculateJourneyAlerts(journeyId: string, currentDelayMinutes = 0): Promise<DynamicAlertReschedule> {
+  if (!journeyId || !journeyId.trim()) {
+    throw new Error("No active journey selected for alert recalculation.");
+  }
   const res = await fetch(
     `${API_BASE_URL}/api/v1/tracking/journeys/${encodeURIComponent(journeyId)}/recalculate-alerts?current_delay_minutes=${currentDelayMinutes}`,
     {
@@ -581,7 +790,21 @@ export async function recalculateJourneyAlerts(journeyId: string, currentDelayMi
     }
   );
   if (!res.ok) {
-    throw new Error("Failed to calculate alert schedule");
+    const errBody = await res.json().catch(() => ({}));
+    const detail =
+      (typeof errBody?.detail === "string" && errBody.detail) ||
+      (typeof errBody?.error?.message === "string" && errBody.error.message) ||
+      null;
+    if (res.status === 401) {
+      throw new Error(detail || "Authentication required to recalculate journey alerts (401).");
+    }
+    if (res.status === 403) {
+      throw new Error(detail || "Access denied: you do not own this journey (403).");
+    }
+    if (res.status === 404) {
+      throw new Error(detail || "Journey not found or no longer active (404).");
+    }
+    throw new Error(detail || `Failed to calculate alert schedule (${res.status}).`);
   }
   return res.json();
 }
@@ -943,4 +1166,51 @@ export async function synthesizeVoiceSpeech(
     aiVoiceDisclosure: res.headers.get("X-AI-Voice-Disclosure") || "AI-generated voice response",
     languageNote: res.headers.get("X-Language-Support-Note") || "",
   };
+}
+
+
+export interface SavedPlaceRecord {
+  id: string;
+  title: string;
+  station_code: string;
+  city?: string;
+  category: string;
+  summary?: string | null;
+  saved_at_utc?: string;
+}
+
+export async function listSavedPlaces(): Promise<SavedPlaceRecord[]> {
+  try {
+    const headers = getAuthHeaders(false);
+    if (!headers["Authorization"]) return [];
+    const res = await fetch(`${API_BASE_URL}/api/v1/saved-places`, { headers });
+    if (!res.ok) return [];
+    return await res.json();
+  } catch {
+    return [];
+  }
+}
+
+export async function savePlaceApi(place: SavedPlaceRecord): Promise<SavedPlaceRecord | null> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/saved-places`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      id: place.id,
+      title: place.title,
+      station_code: place.station_code,
+      category: place.category,
+      summary: place.summary ?? null,
+    }),
+  });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+export async function removeSavedPlaceApi(placeId: string): Promise<boolean> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/saved-places/${encodeURIComponent(placeId)}`, {
+    method: "DELETE",
+    headers: getAuthHeaders(false),
+  });
+  return res.ok;
 }

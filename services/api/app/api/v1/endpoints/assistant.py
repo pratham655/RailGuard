@@ -256,7 +256,16 @@ async def _gather_grounded_context(
     verified_facts: Dict[str, Any] = {
         "is_greeting": False,
         "authenticated_passenger": bool(current_user),
-        "verified_schedule_available": train is not None,
+        "verified_schedule_available": bool(train is not None and not getattr(train, "is_historical_archival", False)),
+        "schedule_record_available": train is not None,
+        "data_freshness": (
+            train.data_freshness
+            if train and getattr(train, "data_freshness", None)
+            else (train.provenance.freshness if train else (route.data_freshness if route else None))
+        ),
+        "is_historical_archival": bool(getattr(train, "is_historical_archival", False)) if train else None,
+        "dataset_version": getattr(train, "dataset_version", None) if train else None,
+        "operating_days_verified": getattr(train, "operating_days_verified", None) if train else None,
         "context_resolved_from_history": context_resolved_from_history,
         "train_number": train.train_number if train else target_train_number,
         "train_name": train.train_name if train else None,
@@ -294,6 +303,7 @@ async def _gather_grounded_context(
         "station": matched_station.name if matched_station else None,
         "station_platforms": matched_station.platforms_count if matched_station else None,
         "station_facilities": matched_station.facilities if matched_station else None,
+        "station_is_historical_archival": bool(getattr(matched_station, "is_historical_archival", False)) if matched_station else None,
         "destination_attractions": [a.title for a in destination_info.attractions[:5]] if destination_info else None,
     }
 
@@ -328,7 +338,7 @@ def _deterministic_grounded_reply(
     if not train and ambiguous:
         options = ", ".join(f"{t['train_number']} ({t['train_name']})" for t in ambiguous[:3])
         return (
-            f"Multiple verified railway services match your query: {options}. "
+            f"Multiple railway directory matches found: {options}. "
             "Could you specify which 5-digit train number you want me to check for schedules or live telemetry?"
         )
 
@@ -339,20 +349,60 @@ def _deterministic_grounded_reply(
                 f"Around {destination_info.city} ({destination_info.station_name}), open knowledge sources highlight: {top_places}. "
                 "Open Explore Destinations in the sidebar to inspect straight-line station distances and attributed guides."
             )
+        platform_clause = (
+            f" has {destination_info.platforms_count} platform(s)."
+            if destination_info.platforms_count is not None
+            else " (platform count unavailable in directory)."
+        )
         return (
-            f"{destination_info.city} ({destination_info.station_name}, {destination_info.state}) has {destination_info.platforms_count} platform(s). "
+            f"{destination_info.city} ({destination_info.station_name}"
+            + (f", {destination_info.state}" if destination_info.state else "")
+            + f"){platform_clause} "
             "Detailed attraction feeds require live Wikimedia connectivity or an optional Places API key."
         )
 
     if matched_station and any(k in q for k in ["facility", "facilities", "amenities", "wheelchair", "platform", "station"]):
-        facs = ", ".join(matched_station.facilities) if matched_station.facilities else "standard passenger waiting facilities"
-        return f"{matched_station.name} ({matched_station.code}) operates {matched_station.platforms_count} platform(s). Verified listed facilities: {facs}."
+        platform_text = (
+            f"operates {matched_station.platforms_count} platform(s)"
+            if matched_station.platforms_count is not None
+            else "has unavailable platform count metadata"
+        )
+        if matched_station.facilities:
+            fac_text = f"Listed facilities: {', '.join(matched_station.facilities)}."
+        else:
+            fac_text = "Facility details are currently unavailable in the station directory."
+        return f"{matched_station.name} ({matched_station.code}) {platform_text}. {fac_text}"
 
     if train:
         context_prefix = ""
         if verified_facts.get("context_resolved_from_history"):
             context_prefix = (
                 f"Continuing with Train {train.train_number} ({train.train_name}) from your conversation: "
+            )
+
+        is_historical = bool(
+            verified_facts.get("is_historical_archival")
+            or getattr(train, "is_historical_archival", False)
+            or verified_facts.get("data_freshness") == "HISTORICAL"
+        )
+        dataset_ver = verified_facts.get("dataset_version") or getattr(train, "dataset_version", None) or "2017 archive"
+        days_verified = verified_facts.get("operating_days_verified")
+
+        if is_historical:
+            schedule_summary = (
+                f"based on a 2017 historical archival timetable ({dataset_ver}): "
+                f"{train.origin_station_code} to {train.destination_station_code} ({train.total_distance_km} km). "
+                "Current schedule and operating days cannot be verified from this archival baseline"
+            )
+        else:
+            days_note = (
+                "operating days verified"
+                if days_verified is not False
+                else "operating days unverified"
+            )
+            schedule_summary = (
+                f"verified schedule ({days_note}): "
+                f"{train.origin_station_code} to {train.destination_station_code} ({train.total_distance_km} km)"
             )
 
         if live_status:
@@ -365,13 +415,13 @@ def _deterministic_grounded_reply(
                 f"{context_prefix}Train {train.train_number} ({train.train_name}) reports {telemetry_label} status "
                 f"{live_status.get('current_status', 'RUNNING')} with +{live_status.get('current_delay_minutes', 0)} min delay. "
                 f"Next stop: {verified_facts.get('next_station') or 'checking route'}. "
-                f"(Verified schedule: {train.origin_station_code} to {train.destination_station_code}, {train.total_distance_km} km.)"
+                f"(Static route reference is {schedule_summary}.)"
             )
 
         return (
-            f"{context_prefix}Verified schedule record for Train {train.train_number} ({train.train_name}, {train.train_type}): "
-            f"{train.origin_station_code} to {train.destination_station_code} ({train.total_distance_km} km). "
-            "Live running telemetry is currently unavailable from live railway feeds — please check NTES or station displays for real-time delays."
+            f"{context_prefix}Train {train.train_number} ({train.train_name}, {train.train_type}) — "
+            f"{schedule_summary}. "
+            "Live running telemetry is currently unavailable from live railway feeds — please check NTES or station displays for current timings and real-time delays."
         )
 
     if target_train_number:

@@ -42,6 +42,15 @@ class LiveRapidAPIRailwayProvider(BaseRailwayProvider):
     async def search_trains(self, query: str) -> List[Train]:
         return await self._db_provider.search_trains(query)
 
+    async def search_trains_paginated(self, query: str, page: int = 1, limit: int = 24):
+        return await self._db_provider.search_trains_paginated(query, page=page, limit=limit)
+
+    async def discover_trains_paginated(self, **kwargs):
+        return await self._db_provider.discover_trains_paginated(**kwargs)
+
+    async def get_catalogue_status(self) -> Dict[str, Any]:
+        return await self._db_provider.get_catalogue_status()
+
     async def get_train_by_number(self, train_number: str) -> Optional[Train]:
         return await self._db_provider.get_train_by_number(train_number)
 

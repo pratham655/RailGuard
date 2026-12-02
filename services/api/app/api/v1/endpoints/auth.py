@@ -5,6 +5,7 @@ from typing import Dict, List, Optional
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response, status
 
 from app.core.config import settings
+from app.core.rate_limiter import enforce_rate_limit
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -32,32 +33,19 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # ---------------------------------------------------------------------------
-# Simple In-Memory Rate Limiter for Auth Endpoints
+# Multi-Worker-Safe Atomic Rate Limiter for Auth Endpoints
 # ---------------------------------------------------------------------------
 
-_rate_limit_records: Dict[str, List[float]] = {}
 
-
-def check_auth_rate_limit(request: Request, max_requests: int = 10, window_seconds: int = 60):
-    """Enforce rate limits per client IP on sensitive authentication routes."""
-    client_ip = request.client.host if request.client else "unknown"
-    path = request.url.path
-    key = f"{client_ip}:{path}"
-    now = time.time()
-
-    timestamps = _rate_limit_records.get(key, [])
-    # Filter timestamps within window
-    timestamps = [t for t in timestamps if now - t < window_seconds]
-
-    if len(timestamps) >= max_requests:
-        logger.warning("Rate limit exceeded for %s on %s", client_ip, path)
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many authentication attempts. Please wait a minute before retrying.",
-        )
-
-    timestamps.append(now)
-    _rate_limit_records[key] = timestamps
+async def check_auth_rate_limit(request: Request, max_requests: int = 10, window_seconds: int = 60):
+    """Enforce atomic rate limits per client IP on sensitive authentication routes."""
+    await enforce_rate_limit(
+        scope="auth",
+        request=request,
+        max_requests=max_requests,
+        window_seconds=window_seconds,
+        detail="Too many authentication attempts. Please wait a minute before retrying.",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -158,7 +146,7 @@ async def register(
     response: Response,
     repo: UserRepository = Depends(get_user_repository),
 ) -> AuthTokenResponse:
-    check_auth_rate_limit(request, max_requests=6, window_seconds=60)
+    await check_auth_rate_limit(request, max_requests=6, window_seconds=60)
 
     # Check for existing account
     existing = await repo.get_by_email(payload.email)
@@ -215,7 +203,7 @@ async def login(
     response: Response,
     repo: UserRepository = Depends(get_user_repository),
 ) -> AuthTokenResponse:
-    check_auth_rate_limit(request, max_requests=10, window_seconds=60)
+    await check_auth_rate_limit(request, max_requests=10, window_seconds=60)
 
     user_dict = await repo.get_by_email(payload.email)
     if not user_dict or not user_dict.get("is_active", True):
@@ -274,7 +262,7 @@ async def google_auth(
     response: Response,
     repo: UserRepository = Depends(get_user_repository),
 ) -> AuthTokenResponse:
-    check_auth_rate_limit(request, max_requests=15, window_seconds=60)
+    await check_auth_rate_limit(request, max_requests=15, window_seconds=60)
 
     google_data = await verify_google_id_token(payload.id_token)
     if not google_data:
@@ -371,15 +359,26 @@ async def refresh_token(
         user_id=user_dict["user_id"],
         email=user_dict["email"],
     )
+    new_refresh_token = generate_secure_token("rfs")
+    rotated = await repo.rotate_refresh_session(
+        session_id=session["session_id"],
+        old_refresh_token=token,
+        new_refresh_token=new_refresh_token,
+    )
+    if not rotated:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token expired or already rotated.",
+        )
 
     if response:
-        _set_auth_cookies(response, access_token, token)
+        _set_auth_cookies(response, access_token, new_refresh_token)
 
     return AuthTokenResponse(
         access_token=access_token,
         token_type="bearer",
         expires_in_seconds=900,
-        refresh_token=token,
+        refresh_token=new_refresh_token,
         user=repo._to_user_response(user_dict),
     )
 
@@ -430,7 +429,7 @@ async def forgot_password(
     request: Request,
     repo: UserRepository = Depends(get_user_repository),
 ):
-    check_auth_rate_limit(request, max_requests=5, window_seconds=60)
+    await check_auth_rate_limit(request, max_requests=5, window_seconds=60)
 
     user_dict = await repo.get_by_email(payload.email)
     # Always return success to prevent email enumeration timing attacks
@@ -460,7 +459,7 @@ async def reset_password(
     request: Request,
     repo: UserRepository = Depends(get_user_repository),
 ):
-    check_auth_rate_limit(request, max_requests=5, window_seconds=60)
+    await check_auth_rate_limit(request, max_requests=5, window_seconds=60)
 
     user_id = await repo.consume_password_reset(payload.token)
     if not user_id:

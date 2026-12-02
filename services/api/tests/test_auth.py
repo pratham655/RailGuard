@@ -74,25 +74,35 @@ async def test_auth_login_lifecycle_and_invalid_credentials():
         )
         assert unknown_res.status_code == 401
 
-        # 4. Refresh token flow
+        # 4. Refresh token flow (with rotation)
         refresh_res = await client.post(
             "/api/v1/auth/refresh",
             json={"refresh_token": refresh_token},
         )
         assert refresh_res.status_code == 200
-        assert "access_token" in refresh_res.json()
+        refresh_data = refresh_res.json()
+        assert "access_token" in refresh_data
+        rotated_refresh_token = refresh_data["refresh_token"]
+        assert rotated_refresh_token != refresh_token
+
+        # Old refresh token cannot be replayed after rotation
+        replay_res = await client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": refresh_token},
+        )
+        assert replay_res.status_code == 401
 
         # 5. Logout and session revocation
         logout_res = await client.post(
             "/api/v1/auth/logout",
-            json={"refresh_token": refresh_token},
+            json={"refresh_token": rotated_refresh_token},
         )
         assert logout_res.status_code == 200
 
         # Subsequent refresh with revoked token should fail
         revoked_res = await client.post(
             "/api/v1/auth/refresh",
-            json={"refresh_token": refresh_token},
+            json={"refresh_token": rotated_refresh_token},
         )
         assert revoked_res.status_code == 401
 

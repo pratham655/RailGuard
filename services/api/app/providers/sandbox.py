@@ -4,7 +4,8 @@ from typing import Dict, List, Optional
 from app.providers.base import BaseRailwayProvider
 from app.schemas.provenance import DataFreshness, DataProvenance, EnvironmentClassification
 from app.schemas.station import Station
-from app.schemas.train import StationHalt, Train, TrainRoute
+from app.schemas.train import CatalogueStatus, StationHalt, Train, TrainRoute
+from app.utils.train_normalization import rank_train_match, train_number_lookup_candidates
 
 logger = logging.getLogger(__name__)
 
@@ -140,24 +141,75 @@ class SandboxRailwayProvider(BaseRailwayProvider):
     async def get_station_by_code(self, station_code: str) -> Optional[Station]:
         return self._stations.get(station_code.strip().upper())
 
+    async def get_catalogue_status(self) -> Dict[str, object]:
+        return {
+            "catalogue_status": CatalogueStatus.STARTER_FALLBACK_ONLY,
+            "database_connected": False,
+            "database_trains_count": 0,
+            "catalogue_trains_count": len(self._trains),
+            "status_detail": f"Sandbox adapter active ({len(self._trains)} sandbox schedules).",
+        }
+
     async def search_trains(self, query: str) -> List[Train]:
-        q = query.strip().upper()
-        results: List[Train] = []
-        for train in self._trains.values():
-            if (
-                q in train.train_number
-                or q in train.train_name.upper()
-                or q in train.origin_station_code
-                or q in train.destination_station_code
-            ):
-                results.append(train)
+        results, _, _ = await self.search_trains_paginated(query=query, page=1, limit=50)
         return results
 
+    async def search_trains_paginated(self, query: str, page: int = 1, limit: int = 24):
+        q = query.strip()
+        q_upper = q.upper()
+        candidates = train_number_lookup_candidates(q)
+        matches: List[Train] = []
+        for train in self._trains.values():
+            if (
+                train.train_number in candidates
+                or q_upper in train.train_number.upper()
+                or any(c in train.train_number for c in candidates if c)
+                or q_upper in train.train_name.upper()
+                or q_upper == train.origin_station_code.upper()
+                or q_upper == train.destination_station_code.upper()
+            ):
+                matches.append(train)
+        ranked = sorted(matches, key=lambda t: rank_train_match(t, q))
+        total_matching = len(ranked)
+        start = max(0, (page - 1) * limit)
+        return ranked[start : start + limit], total_matching, await self.get_catalogue_status()
+
+    async def discover_trains_paginated(
+        self,
+        *,
+        q: Optional[str] = None,
+        from_station: Optional[str] = None,
+        to_station: Optional[str] = None,
+        category: Optional[str] = None,
+        include_historical: bool = True,
+        page: int = 1,
+        limit: int = 24,
+    ):
+        pool = (
+            sorted((await self.search_trains_paginated(q, page=1, limit=500))[0], key=lambda t: rank_train_match(t, q))
+            if q and q.strip()
+            else sorted(self._trains.values(), key=lambda t: t.train_number)
+        )
+        cat_filter = category.strip().lower() if category and category.strip() and category.lower() != "all" else None
+        filtered = [t for t in pool if (not cat_filter or cat_filter in t.train_type.lower())]
+        total_matching = len(filtered)
+        start = max(0, (page - 1) * limit)
+        page_trains = filtered[start : start + limit]
+        routes_map = {t.train_number: self._routes[t.train_number] for t in page_trains if t.train_number in self._routes}
+        cats = sorted({t.train_type for t in self._trains.values()})
+        return page_trains, total_matching, cats, routes_map, await self.get_catalogue_status()
+
     async def get_train_by_number(self, train_number: str) -> Optional[Train]:
-        return self._trains.get(train_number.strip())
+        for cand in train_number_lookup_candidates(train_number):
+            if cand in self._trains:
+                return self._trains[cand]
+        return None
 
     async def get_train_route(self, train_number: str) -> Optional[TrainRoute]:
-        return self._routes.get(train_number.strip())
+        for cand in train_number_lookup_candidates(train_number):
+            if cand in self._routes:
+                return self._routes[cand]
+        return None
 
     async def get_live_train_status(self, train_number: str, journey_date: str) -> Optional[dict]:
         train = self._trains.get(train_number.strip())

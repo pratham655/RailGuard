@@ -1,3 +1,4 @@
+import asyncio
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
@@ -43,15 +44,13 @@ async def search_destinations(
     q: str = Query(default="", description="Optional city, state, or station code filter"),
     railway_provider: BaseRailwayProvider = Depends(get_railway_provider),
 ) -> List[Station]:
-    query = q.strip() if q and q.strip() else "a"
-    if not q.strip():
-        # Query common major vowels/codes across station directory and deduplicate cleanly
-        seen = {}
-        for token in ["NDLS", "MMCT", "MYS", "MAS", "SBC", "BSB", "HWH", "ADI", "AGC", "PURI", "TVC", "JSM", "ASR"]:
-            matches = await railway_provider.search_stations(token)
-            for m in matches:
-                seen[m.code] = m
-        return list(seen.values())
+    query = q.strip()
+    if not query:
+        featured_codes = ["NDLS", "MMCT", "MYS", "MAS", "SBC", "BSB", "HWH", "ADI", "AGC", "PURI", "TVC", "JSM", "ASR"]
+        if hasattr(railway_provider, "get_stations_by_codes"):
+            return await railway_provider.get_stations_by_codes(featured_codes)
+        results = await asyncio.gather(*(railway_provider.get_station_by_code(code) for code in featured_codes))
+        return [s for s in results if s is not None]
     return await railway_provider.search_stations(query)
 
 
