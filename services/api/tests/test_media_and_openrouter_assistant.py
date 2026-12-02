@@ -66,7 +66,6 @@ def _reset_caches_and_rate_limits():
     _image_provider._cache.clear()
     yield
     _assistant_rate_limits.clear()
-    _voice_rate_limits.clear()
     _image_provider._cache.clear()
 
 
