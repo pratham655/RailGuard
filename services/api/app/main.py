@@ -4,17 +4,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1.router import api_v1_router
-from app.core.config import settings
+from app.core.config import settings, validate_production_settings
 from app.core.database import db_manager
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup tasks: connect to database with resilient timeout
+    # Validate production-only security and provider boundaries before opening resources.
+    validate_production_settings()
     await db_manager.connect()
-    yield
-    # Shutdown tasks: disconnect cleanly
-    await db_manager.disconnect()
+    try:
+        yield
+    finally:
+        await db_manager.disconnect()
 
 
 app = FastAPI(
@@ -39,7 +41,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Root-level health check for load balancers and orchestrators
+
 @app.get("/health", tags=["Root"], status_code=status.HTTP_200_OK)
 async def root_health():
     return JSONResponse(
@@ -51,5 +53,4 @@ async def root_health():
     )
 
 
-# Version 1 API routes
 app.include_router(api_v1_router, prefix=settings.API_V1_PREFIX)
