@@ -14,4 +14,3 @@ def _reset_in_memory_rate_limiters():
     yield
     clear_local_rate_limits()
     _assistant_rate_limits.clear()
-    _voice_rate_limits.clear()
