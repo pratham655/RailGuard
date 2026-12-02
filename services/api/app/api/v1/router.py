@@ -15,7 +15,6 @@ from app.api.v1.endpoints import (
     stations,
     tracking,
     trains,
-    voice,
 )
 
 api_v1_router = APIRouter()
@@ -33,6 +32,5 @@ api_v1_router.include_router(emergency.router, prefix="/emergency", tags=["Emerg
 api_v1_router.include_router(family.router, prefix="/family", tags=["Family Connect"])
 api_v1_router.include_router(assistant.router, prefix="/assistant", tags=["AI Railway Assistant"])
 api_v1_router.include_router(coach.router, prefix="/coach", tags=["3D Coach & Berth Explorer"])
-api_v1_router.include_router(voice.router, prefix="/voice", tags=["Voice Assistant"])
 api_v1_router.include_router(assistance.router, prefix="/assistance", tags=["Passenger Assistance & Seat Dispute"])
 api_v1_router.include_router(saved_places.router, prefix="/saved-places", tags=["Saved Places"])
