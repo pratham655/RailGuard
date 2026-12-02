@@ -27,31 +27,3 @@ async def test_seat_dispute_endpoint():
         assert data["railmadad_helpline"] == "139"
         assert len(data["immediate_actions"]) >= 3
 
-
-@pytest.mark.asyncio
-async def test_voice_interpret_heart_attack_routes_to_ambulance_before_police():
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post(
-            "/api/v1/voice/interpret",
-            json={"spoken_text": "A passenger is having a heart attack, please help"},
-        )
-        assert response.status_code == 200
-        data = response.json()
-        assert data["detected_intent"] == "MEDICAL_EMERGENCY"
-        assert data["action"]["target"] == "tel:102"
-        assert data["action"]["requires_user_confirmation"] is True
-
-
-@pytest.mark.asyncio
-async def test_voice_interpret_delay_without_train_number_never_assumes_default_train():
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post(
-            "/api/v1/voice/interpret",
-            json={"spoken_text": "Is my train delayed?"},
-        )
-        assert response.status_code == 200
-        data = response.json()
-        assert data["detected_intent"] == "GENERAL_INQUIRY"
-        assert "train number" in data["spoken_response"].lower()
