@@ -365,18 +365,17 @@ async def interpret_voice_query(
     # 3. Deterministic Seat / Berth Occupation Shortcuts
     if any(k in text for k in ["seat occupied", "occupying my seat", "someone on my seat", "my berth", "vacate", "wrong coach", "seat dispute", "मेरी सीट"]):
         return VoiceInterpretResponse(
-            detected_intent="MEDICAL_EMERGENCY",
+            detected_intent="SEAT_OCCUPATION_DISPUTE",
             is_deterministic_safety_intent=True,
-            spoken_response="Medical assistance recognized. Confirm whether to call Ambulance 102 or Railway Assistance 139.",
-            display_title="Medical Emergency Assistance",
-            display_message="Medical alert recognized. Dial verified emergency services with confirmation.",
+            spoken_response="Seat dispute detected. Do not confront the occupant; open Seat Dispute Assistance to escalate safely to TTE or 139.",
+            display_title="Seat / Berth Occupation Assistance",
+            display_message="Do not physically confront anyone. Inform the Coach TTE or contact RailMadad 139.",
             action=VoiceAction(
-                action_type="CALL_CONFIRMATION",
-                target="tel:102",
-                requires_user_confirmation=True,
-                confirmation_prompt="Confirm call to National Ambulance 102?",
+                action_type="NAVIGATE",
+                target="SEAT_DISPUTE_SCREEN",
+                requires_user_confirmation=False,
             ),
-            data_payload={"recommended_contacts": ["102", "139"]},
+            data_payload={"escalation_helpline": "139"},
         )
 
     # 4. Grounded Train Delay / Status Inquiry (Zero Fabricated Delays)
