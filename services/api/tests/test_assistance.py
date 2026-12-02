@@ -1,3 +1,9 @@
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from app.main import app
+
+
 @pytest.mark.asyncio
 async def test_seat_dispute_endpoint():
     """Verify seat dispute submission returns non-confrontational safety roadmap."""
