@@ -18,7 +18,6 @@ import {
   NotificationsView,
 } from "@/components/PersonalHubViews";
 import { SeatDisputeModal } from "@/components/SeatDisputeModal";
-import { VoiceAssistantModal } from "@/components/VoiceAssistantModal";
 import { AssistantChatModal } from "@/components/AssistantChatModal";
 import { AuthModal } from "@/components/AuthModal";
 import { UserProfileModal } from "@/components/UserProfileModal";
@@ -44,7 +43,6 @@ function RailGuardMainContent() {
 
   // Modal states
   const [isSeatDisputeOpen, setIsSeatDisputeOpen] = useState(false);
-  const [isVoiceOpen, setIsVoiceOpen] = useState(false);
   const [isAssistantOpen, setIsAssistantOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -181,7 +179,6 @@ function RailGuardMainContent() {
         currentLanguage={activeLanguage}
         onLanguageChange={handleLanguageChange}
         onOpenAssistant={() => setIsAssistantOpen(true)}
-        onOpenVoice={() => setIsVoiceOpen(true)}
         onOpenSeatDispute={() => setIsSeatDisputeOpen(true)}
         onOpenAuth={() => setIsAuthOpen(true)}
         onOpenProfile={() => setIsProfileOpen(true)}
@@ -341,13 +338,6 @@ function RailGuardMainContent() {
       </div>
 
       {/* Modals & Dialogs */}
-      <VoiceAssistantModal
-        isOpen={isVoiceOpen}
-        onClose={() => setIsVoiceOpen(false)}
-        currentLanguage={activeLanguage}
-        activeTrainNumber={activeJourney?.trainNumber}
-      />
-
       <SeatDisputeModal
         isOpen={isSeatDisputeOpen}
         onClose={() => setIsSeatDisputeOpen(false)}
