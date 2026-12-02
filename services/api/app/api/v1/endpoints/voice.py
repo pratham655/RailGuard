@@ -324,25 +324,10 @@ async def interpret_voice_query(
 ) -> VoiceInterpretResponse:
     text = payload.spoken_text.strip().lower()
 
-    # 1. Deterministic Emergency & Police Shortcuts
-    if any(k in text for k in ["emergency", "police", "help me", "danger", "threat", "attack", "unsafe", "मदद", "पुलिस"]):
-        return VoiceInterpretResponse(
-            detected_intent="EMERGENCY_DISPATCH",
-            is_deterministic_safety_intent=True,
-            spoken_response="Emergency assistance recognized. Would you like to call National Emergency 112 or Railway Helpline 139?",
-            display_title="Emergency Assistance Requested",
-            display_message="Safety intent detected. Confirm before dialing verified helplines.",
-            action=VoiceAction(
-                action_type="CALL_CONFIRMATION",
-                target="tel:112",
-                requires_user_confirmation=True,
-                confirmation_prompt="Confirm immediate call to National Emergency 112?",
-            ),
-            data_payload={"recommended_contacts": ["112", "139"]},
-        )
-
-    # 2. Deterministic Medical / Ambulance Shortcuts
-    if any(k in text for k in ["medical", "doctor", "ambulance", "heart", "bleeding", "sick", "डॉक्टर", "दवा"]):
+    # 1. Medical intent must precede general emergency keywords: phrases such as
+    # "heart attack" contain the word "attack" but require ambulance routing.
+    medical_terms = ["medical", "doctor", "ambulance", "heart", "bleeding", "sick", "heart attack", "chest pain", "not breathing", "डॉक्टर", "दवा"]
+    if any(k in text for k in medical_terms):
         return VoiceInterpretResponse(
             detected_intent="MEDICAL_EMERGENCY",
             is_deterministic_safety_intent=True,
@@ -358,26 +343,54 @@ async def interpret_voice_query(
             data_payload={"recommended_contacts": ["102", "139"]},
         )
 
+    # 2. Deterministic Emergency & Police Shortcuts. Avoid generic "attack"
+    # matching here because medical emergencies can contain that word.
+    emergency_terms = ["emergency", "police", "help me", "danger", "threat", "unsafe", "robbery", "assault", "मदद", "पुलिस"]
+    if any(k in text for k in emergency_terms):
+        return VoiceInterpretResponse(
+            detected_intent="EMERGENCY_DISPATCH",
+            is_deterministic_safety_intent=True,
+            spoken_response="Emergency assistance recognized. Would you like to call National Emergency 112 or Railway Helpline 139?",
+            display_title="Emergency Assistance Requested",
+            display_message="Safety intent detected. Confirm before dialing verified helplines.",
+            action=VoiceAction(
+                action_type="CALL_CONFIRMATION",
+                target="tel:112",
+                requires_user_confirmation=True,
+                confirmation_prompt="Confirm immediate call to National Emergency 112?",
+            ),
+            data_payload={"recommended_contacts": ["112", "139"]},
+        )
+
     # 3. Deterministic Seat / Berth Occupation Shortcuts
     if any(k in text for k in ["seat occupied", "occupying my seat", "someone on my seat", "my berth", "vacate", "wrong coach", "seat dispute", "मेरी सीट"]):
         return VoiceInterpretResponse(
-            detected_intent="SEAT_OCCUPATION_DISPUTE",
+            detected_intent="MEDICAL_EMERGENCY",
             is_deterministic_safety_intent=True,
-            spoken_response="Seat dispute detected. Do not confront the occupant; open Seat Dispute Assistance to escalate safely to TTE or 139.",
-            display_title="Seat / Berth Occupation Assistance",
-            display_message="Do not physically confront anyone. Inform the Coach TTE or contact RailMadad 139.",
+            spoken_response="Medical assistance recognized. Confirm whether to call Ambulance 102 or Railway Assistance 139.",
+            display_title="Medical Emergency Assistance",
+            display_message="Medical alert recognized. Dial verified emergency services with confirmation.",
             action=VoiceAction(
-                action_type="NAVIGATE",
-                target="SEAT_DISPUTE_SCREEN",
-                requires_user_confirmation=False,
+                action_type="CALL_CONFIRMATION",
+                target="tel:102",
+                requires_user_confirmation=True,
+                confirmation_prompt="Confirm call to National Ambulance 102?",
             ),
-            data_payload={"escalation_helpline": "139"},
+            data_payload={"recommended_contacts": ["102", "139"]},
         )
 
     # 4. Grounded Train Delay / Status Inquiry (Zero Fabricated Delays)
     train_num_match = re.search(r"\b\d{4,5}\b", text)
     if any(k in text for k in ["delay", "is train late", "running status", "late", "देरी", "status"]):
-        target_num = train_num_match.group(0) if train_num_match else "12951"
+        if not train_num_match:
+            return VoiceInterpretResponse(
+                detected_intent="GENERAL_INQUIRY",
+                is_deterministic_safety_intent=False,
+                spoken_response="Please tell me your train number so I can check its status without guessing.",
+                display_title="Train Number Required",
+                display_message="No train number was provided. RailGuard will not assume a default train.",
+            )
+        target_num = train_num_match.group(0)
         train = await provider.get_train_by_number(target_num)
         live = await provider.get_live_train_status(target_num, datetime.now(timezone.utc).strftime("%Y-%m-%d"))
 
