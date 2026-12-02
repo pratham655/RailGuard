@@ -208,11 +208,6 @@ async def test_openrouter_assistant_streaming_sse(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.asyncio
-@pytest.mark.asyncio
-@pytest.mark.asyncio
-@pytest.mark.asyncio
-@pytest.mark.asyncio
 async def test_assistant_greeting_history_followup_and_provenance(monkeypatch):
     monkeypatch.setattr(settings, "OPENROUTER_API_KEY", None)
     monkeypatch.setattr(
@@ -317,4 +312,3 @@ async def test_assistant_ambiguous_train_asks_clarification(monkeypatch):
         app.dependency_overrides.clear()
 
 
-@pytest.mark.asyncio
