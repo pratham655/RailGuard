@@ -60,8 +60,8 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - name: Run Android unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon
+        run: bash ./gradlew testDebugUnitTest --no-daemon
         working-directory: apps/android
       - name: Assemble Android debug APK
-        run: ./gradlew assembleDebug --no-daemon
+        run: bash ./gradlew assembleDebug --no-daemon
         working-directory: apps/android
