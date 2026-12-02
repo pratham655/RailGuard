@@ -12,7 +12,6 @@ import {
   Building2,
   Layers,
   Sparkles,
-  Mic,
   Compass,
   ShieldAlert,
   UserX,
@@ -61,7 +60,6 @@ interface SidebarProps {
   currentLanguage: LanguageCode;
   onLanguageChange: (lang: LanguageCode) => void;
   onOpenAssistant: () => void;
-  onOpenVoice: () => void;
   onOpenSeatDispute: () => void;
   onOpenAuth: () => void;
   onOpenProfile: () => void;
@@ -86,7 +84,6 @@ export function Sidebar({
   currentLanguage,
   onLanguageChange,
   onOpenAssistant,
-  onOpenVoice,
   onOpenSeatDispute,
   onOpenAuth,
   onOpenProfile,
@@ -183,15 +180,6 @@ export function Sidebar({
           icon: <Sparkles className="w-4 h-4 shrink-0 text-purple-600" />,
           onClick: () => {
             onOpenAssistant();
-            onCloseMobile();
-          },
-        },
-        {
-          id: "voice",
-          label: t.voiceAssistant,
-          icon: <Mic className="w-4 h-4 shrink-0 text-teal-600" />,
-          onClick: () => {
-            onOpenVoice();
             onCloseMobile();
           },
         },
