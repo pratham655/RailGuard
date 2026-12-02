@@ -175,5 +175,3 @@ async def test_next_station_does_not_trigger_destination_discovery(monkeypatch):
             assert data["verified_facts_used"]["train_number"] == "12951"
 
 
-@pytest.mark.asyncio
-@pytest.mark.asyncio
