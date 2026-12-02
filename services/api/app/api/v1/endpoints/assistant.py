@@ -457,7 +457,7 @@ async def get_assistant_models(
     response_model=AssistantChatResponse,
     status_code=status.HTTP_200_OK,
     summary="Chat with AI Railway Assistant",
-    description="Conversational assistant powered by local Ollama or OpenRouter LLM and grounded strictly on verified railway records.",
+    description="Text-based conversational assistant powered by local Ollama or OpenRouter LLM and grounded strictly on verified railway records.",
 )
 async def chat_with_assistant(
     payload: AssistantChatRequest,
