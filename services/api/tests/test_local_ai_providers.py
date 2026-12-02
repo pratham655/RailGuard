@@ -63,7 +63,6 @@ def _reset_local_test_state():
     _assistant_rate_limits.clear()
     yield
     _assistant_rate_limits.clear()
-    _voice_rate_limits.clear()
 
 
 @pytest.mark.asyncio
@@ -71,7 +70,6 @@ async def test_local_ollama_chat_and_stream_without_calling_openrouter(monkeypat
     monkeypatch.setattr(settings, "AI_PROVIDER", "ollama")
     monkeypatch.setattr(settings, "OLLAMA_MODEL", "qwen2.5:3b")
     monkeypatch.setattr(settings, "OPENROUTER_API_KEY", "sk-or-should-never-be-called")
-    monkeypatch.setattr(settings, "GEMINI_API_KEY", "AIza-should-never-be-called")
 
     requested_urls = []
 
