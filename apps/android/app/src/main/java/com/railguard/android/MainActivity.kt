@@ -29,7 +29,6 @@ import com.railguard.android.ui.emergency.EmergencyScreen
 import com.railguard.android.ui.navigation.Screen
 import com.railguard.android.ui.tracking.LiveTrackingScreen
 import com.railguard.android.ui.train3d.Train3DExplorerScreen
-import com.railguard.android.ui.voice.VoiceScreen
 
 class MainActivity : ComponentActivity() {
 
@@ -116,7 +115,6 @@ class MainActivity : ComponentActivity() {
                                 onNavigateToLiveTracking = { currentScreen = Screen.LiveTracking },
                                 onNavigateToDestinations = { currentScreen = Screen.Destinations },
                                 onNavigateToEmergency = { currentScreen = Screen.Emergency },
-                                onNavigateToVoice = { currentScreen = Screen.Voice },
                                 onNavigateTo3D = { currentScreen = Screen.Train3D },
                                 onNavigateToAccount = { currentScreen = Screen.Account }
                             )
@@ -147,11 +145,6 @@ class MainActivity : ComponentActivity() {
                         }
                         is Screen.Emergency -> {
                             EmergencyScreen(
-                                onBack = { currentScreen = Screen.Dashboard }
-                            )
-                        }
-                        is Screen.Voice -> {
-                            VoiceScreen(
                                 onBack = { currentScreen = Screen.Dashboard }
                             )
                         }

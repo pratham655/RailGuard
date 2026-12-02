@@ -30,7 +30,6 @@ fun DashboardScreen(
     onNavigateToLiveTracking: () -> Unit = {},
     onNavigateToDestinations: () -> Unit = {},
     onNavigateToEmergency: () -> Unit,
-    onNavigateToVoice: () -> Unit,
     onNavigateTo3D: () -> Unit,
     onNavigateToAccount: () -> Unit = {}
 ) {
@@ -211,17 +210,6 @@ fun DashboardScreen(
             modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
             Text("Explore Destinations & Attractions", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Button(
-            onClick = onNavigateToVoice,
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0D9488)),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().height(48.dp)
-        ) {
-            Text("Multilingual Voice Assistant", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
         }
 
         Spacer(modifier = Modifier.height(10.dp))
