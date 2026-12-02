@@ -12,7 +12,7 @@ RailGuard brings train discovery, route information, provider-sourced live track
 - **Family Connect:** Share a journey through a passenger-controlled, revocable, expiring link. Public views expose limited journey information and preserve telemetry provenance.
 - **Saved places:** Authenticated passengers can save places with user-scoped backend persistence; guest preferences can remain local.
 - **Station and destination discovery:** Explore stations and destinations using the railway catalogue, with historical-data labels where applicable.
-- **Railway assistant and voice:** Optional local AI capabilities can run with locally configured models; paid AI services are not required by the core railway tracking and journey flows.
+- **Railway assistant:** Ask questions about railway schedules, station facilities, destinations, and passenger safety through the text-based AI chatbot. Voice input and generated speech are not currently offered.
 - **Train and coach exploration:** Explore train/coach information with clear distinctions between verified information and schematic visualizations.
 
 ## Architecture
