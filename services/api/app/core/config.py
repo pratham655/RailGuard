@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 from typing import List
+from urllib.parse import urlparse
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Base directory for resolving .env files
@@ -63,14 +64,14 @@ class Settings(BaseSettings):
     AI_MAX_TOKENS: int = 700
 
     # Voice Provider Abstraction & Optional Gemini Live
-    VOICE_PROVIDER: str = "openrouter"  # 'openrouter' | 'gemini_live'
-    VOICE_MAX_AUDIO_BYTES: int = 10 * 1024 * 1024  # 10 MB limit
+    VOICE_PROVIDER: str = "openrouter"
+    VOICE_MAX_AUDIO_BYTES: int = 10 * 1024 * 1024
     VOICE_MAX_TTS_CHARS: int = 2000
     GEMINI_API_KEY: str | None = None
     GEMINI_LIVE_MODEL: str = "gemini-2.5-flash-native-audio-preview"
 
     # Railway Integration
-    RAILWAY_DATA_PROVIDER: str = "sandbox"  # 'sandbox', 'database', 'live_rapidapi', 'railcore', 'authorized_live'
+    RAILWAY_DATA_PROVIDER: str = "sandbox"
     RAILWAY_LIVE_ENABLED: bool = False
     USE_MOCK_RAILWAY_PROVIDER: bool = True
     PRIMARY_RAILWAY_API_URL: str | None = None
@@ -105,6 +106,43 @@ class Settings(BaseSettings):
         case_sensitive=True,
         extra="ignore",
     )
+
+
+def validate_production_settings(config: Settings | None = None) -> None:
+    """Fail closed when production is configured with development-only or unsafe values."""
+    cfg = config or settings
+    if (cfg.ENVIRONMENT or "").strip().lower() != "production":
+        return
+
+    secret = (cfg.SECRET_KEY or "").strip()
+    if len(secret) < 32 or secret == "insecure_dev_secret_key_railguard_change_in_production":
+        raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: SECRET_KEY must be a unique secret of at least 32 characters.")
+
+    origins = cfg.ALLOWED_ORIGINS or []
+    if not origins:
+        raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: ALLOWED_ORIGINS must contain the deployed web origin.")
+    for origin in origins:
+        parsed = urlparse(origin.strip())
+        if origin.strip() == "*" or not parsed.netloc:
+            raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: ALLOWED_ORIGINS must contain explicit HTTPS origins; wildcard and malformed origins are forbidden.")
+        if parsed.hostname in {"localhost", "127.0.0.1", "::1"}:
+            raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: localhost origins are forbidden in ALLOWED_ORIGINS.")
+        if parsed.scheme != "https":
+            raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: ALLOWED_ORIGINS must use HTTPS origins.")
+
+    public_url = urlparse((cfg.PUBLIC_WEB_URL or "").strip())
+    if public_url.scheme != "https" or not public_url.netloc or public_url.hostname in {"localhost", "127.0.0.1", "::1"}:
+        raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: PUBLIC_WEB_URL must be an HTTPS URL for the deployed web application.")
+
+    provider = (cfg.RAILWAY_DATA_PROVIDER or "").strip().lower()
+    if cfg.USE_MOCK_RAILWAY_PROVIDER:
+        raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: USE_MOCK_RAILWAY_PROVIDER must be False.")
+    if provider not in {"database", "railcore", "live_rapidapi"}:
+        raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: RAILWAY_DATA_PROVIDER must be database, railcore, or live_rapidapi.")
+    if provider == "railcore" and not cfg.RAILCORE_KEY:
+        raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: RAILCORE_KEY is required for the railcore provider.")
+    if provider == "live_rapidapi" and not cfg.PRIMARY_RAILWAY_API_KEY:
+        raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: PRIMARY_RAILWAY_API_KEY is required for live_rapidapi.")
 
 
 settings = Settings()

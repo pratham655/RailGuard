@@ -52,6 +52,7 @@ class SandboxRailwayProvider(BaseRailwayProvider):
             ("HWH", "Howrah Junction", "Kolkata", "West Bengal", 22.5839, 88.3426, 23, ["WiFi", "Food Court", "Prepaid Taxi", "Lounge"]),
             ("SBC", "KSR Bengaluru City", "Bengaluru", "Karnataka", 12.9784, 77.5684, 10, ["WiFi", "Lounge", "Metro", "Wheelchair"]),
             ("MAS", "Puratchi Thalaivar Dr. M.G.R. Chennai Central", "Chennai", "Tamil Nadu", 13.0827, 80.2755, 12, ["WiFi", "Lounge", "Cloak Room"]),
+            ("MYS", "Mysuru Junction", "Mysuru", "Karnataka", 12.3160, 76.6475, 6, ["WiFi", "Waiting Room"]),
             ("LKO", "Lucknow Charbagh", "Lucknow", "Uttar Pradesh", 26.8322, 80.9221, 9, ["WiFi", "Waiting Hall", "Food Plaza"]),
         ]
 
@@ -181,6 +182,8 @@ class SandboxRailwayProvider(BaseRailwayProvider):
         from_station: Optional[str] = None,
         to_station: Optional[str] = None,
         category: Optional[str] = None,
+        departure_window: Optional[str] = None,
+        max_duration_minutes: Optional[int] = None,
         include_historical: bool = True,
         page: int = 1,
         limit: int = 24,
@@ -192,6 +195,34 @@ class SandboxRailwayProvider(BaseRailwayProvider):
         )
         cat_filter = category.strip().lower() if category and category.strip() and category.lower() != "all" else None
         filtered = [t for t in pool if (not cat_filter or cat_filter in t.train_type.lower())]
+        if from_station or to_station or departure_window or max_duration_minutes is not None:
+            route_filtered = []
+            for train in filtered:
+                route = self._routes.get(train.train_number)
+                if not route or not route.halts:
+                    continue
+                halts = route.halts
+                origin_idx = next((i for i, h in enumerate(halts) if h.station_code.upper() == from_station.upper()), -1) if from_station else 0
+                dest_idx = next((i for i, h in enumerate(halts) if h.station_code.upper() == to_station.upper()), -1) if to_station else len(halts) - 1
+                if origin_idx < 0 or dest_idx < 0 or origin_idx >= dest_idx:
+                    continue
+                dep = halts[origin_idx].scheduled_departure or halts[origin_idx].scheduled_arrival
+                arr = halts[dest_idx].scheduled_arrival or halts[dest_idx].scheduled_departure
+                if departure_window and dep:
+                    hour = int(dep.split(":")[0])
+                    windows = {"morning": 5 <= hour < 12, "afternoon": 12 <= hour < 17, "evening": 17 <= hour < 21, "night": hour >= 21 or hour < 5}
+                    if departure_window in windows and not windows[departure_window]:
+                        continue
+                if max_duration_minutes is not None and dep and arr:
+                    dh, dm = map(int, dep.split(":"))
+                    ah, am = map(int, arr.split(":"))
+                    duration = (ah * 60 + am) - (dh * 60 + dm)
+                    if duration < 0:
+                        duration += 1440
+                    if duration > max_duration_minutes:
+                        continue
+                route_filtered.append(train)
+            filtered = route_filtered
         total_matching = len(filtered)
         start = max(0, (page - 1) * limit)
         page_trains = filtered[start : start + limit]
@@ -212,35 +243,8 @@ class SandboxRailwayProvider(BaseRailwayProvider):
         return None
 
     async def get_live_train_status(self, train_number: str, journey_date: str) -> Optional[dict]:
-        train = self._trains.get(train_number.strip())
-        if not train:
-            return None
-
-        # Return realistic dynamic running status based on train
-        delay = 8 if train_number == "12951" else 15 if train_number == "22691" else 0
-        status_payload = {
-            "train_number": train.train_number,
-            "train_name": train.train_name,
-            "journey_date": journey_date,
-            "current_status": "RUNNING",
-            "last_reported_station_code": "ST",
-            "last_reported_station_name": "Surat",
-            "last_reported_time": "19:48",
-            "next_station_code": "BRC",
-            "next_station_name": "Vadodara Junction",
-            "next_station_distance_km": 42.0,
-            "next_station_eta": "21:14",
-            "destination_eta": "08:40 (Tomorrow)",
-            "current_delay_minutes": delay,
-            "route_progress_percentage": 28.5,
-            "speed_kmh": 112.0,
-            "is_cancelled": False,
-            "is_diverted": False,
-            "reported_latitude": 21.6521,
-            "reported_longitude": 73.0124,
-            "provenance": self._provenance().model_dump(),
-        }
-        return status_payload
+        """Sandbox schedules never impersonate genuine live railway telemetry."""
+        return None
 
     async def check_health(self) -> bool:
         return True

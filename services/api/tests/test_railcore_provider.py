@@ -1,7 +1,14 @@
 import pytest
 from unittest.mock import AsyncMock, patch, MagicMock
+from app.core.config import settings
 from app.providers.railcore import RailCoreRailwayProvider
 from app.schemas.provenance import DataFreshness
+
+
+@pytest.fixture(autouse=True)
+def configured_test_railcore_key(monkeypatch):
+    """Use a non-secret dummy key so provider tests exercise mocked HTTP, never live quota."""
+    monkeypatch.setattr(settings, "RAILCORE_KEY", "test-railcore-key")
 
 
 @pytest.fixture
@@ -92,7 +99,6 @@ async def test_railcore_successful_live_status_mapping(mock_db_provider):
 async def test_railcore_rate_limit_and_caching(mock_db_provider):
     provider = RailCoreRailwayProvider(database_fallback=mock_db_provider)
 
-    # 1. First call caches data
     mock_response = MagicMock()
     mock_response.status_code = 200
     mock_response.headers = {}
@@ -114,7 +120,6 @@ async def test_railcore_rate_limit_and_caching(mock_db_provider):
         res1 = await provider.get_live_train_status("12951", "2026-11-30")
         assert res1 is not None
 
-        # 2. Second call should return from cache without re-invoking httpx
         res2 = await provider.get_live_train_status("12951", "2026-11-30")
         assert res2 is not None
         assert res2["provenance"]["freshness"] == DataFreshness.CACHED_VERIFIED_DATA
@@ -125,7 +130,6 @@ async def test_railcore_rate_limit_and_caching(mock_db_provider):
 async def test_railcore_upstream_error_handling(mock_db_provider):
     provider = RailCoreRailwayProvider(database_fallback=mock_db_provider)
 
-    # 404 Not Found returns None cleanly
     mock_404 = MagicMock()
     mock_404.status_code = 404
     mock_404.headers = {}
@@ -135,7 +139,6 @@ async def test_railcore_upstream_error_handling(mock_db_provider):
         res = await provider.get_live_train_status("99999", "2026-11-30")
         assert res is None
 
-    # 429 Too Many Requests triggers backoff and returns None
     mock_429 = MagicMock()
     mock_429.status_code = 429
     mock_429.headers = {"Retry-After": "60"}
