@@ -64,14 +64,14 @@ class Settings(BaseSettings):
     AI_MAX_TOKENS: int = 700
 
     # Voice Provider Abstraction & Optional Gemini Live
-    VOICE_PROVIDER: str = "openrouter"  # 'openrouter' | 'gemini_live'
-    VOICE_MAX_AUDIO_BYTES: int = 10 * 1024 * 1024  # 10 MB limit
+    VOICE_PROVIDER: str = "openrouter"
+    VOICE_MAX_AUDIO_BYTES: int = 10 * 1024 * 1024
     VOICE_MAX_TTS_CHARS: int = 2000
     GEMINI_API_KEY: str | None = None
     GEMINI_LIVE_MODEL: str = "gemini-2.5-flash-native-audio-preview"
 
     # Railway Integration
-    RAILWAY_DATA_PROVIDER: str = "sandbox"  # 'sandbox', 'database', 'live_rapidapi', 'railcore', 'authorized_live'
+    RAILWAY_DATA_PROVIDER: str = "sandbox"
     RAILWAY_LIVE_ENABLED: bool = False
     USE_MOCK_RAILWAY_PROVIDER: bool = True
     PRIMARY_RAILWAY_API_URL: str | None = None
@@ -123,10 +123,12 @@ def validate_production_settings(config: Settings | None = None) -> None:
         raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: ALLOWED_ORIGINS must contain the deployed web origin.")
     for origin in origins:
         parsed = urlparse(origin.strip())
-        if origin.strip() == "*" or parsed.scheme != "https" or not parsed.netloc:
-            raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: ALLOWED_ORIGINS must use explicit HTTPS origins; wildcard and insecure origins are forbidden.")
+        if origin.strip() == "*" or not parsed.netloc:
+            raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: ALLOWED_ORIGINS must contain explicit HTTPS origins; wildcard and malformed origins are forbidden.")
         if parsed.hostname in {"localhost", "127.0.0.1", "::1"}:
             raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: localhost origins are forbidden in ALLOWED_ORIGINS.")
+        if parsed.scheme != "https":
+            raise RuntimeError("CRITICAL PRODUCTION CONFIGURATION: ALLOWED_ORIGINS must use HTTPS origins.")
 
     public_url = urlparse((cfg.PUBLIC_WEB_URL or "").strip())
     if public_url.scheme != "https" or not public_url.netloc or public_url.hostname in {"localhost", "127.0.0.1", "::1"}:
