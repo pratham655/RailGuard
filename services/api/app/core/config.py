@@ -33,42 +33,21 @@ class Settings(BaseSettings):
     MONGODB_MIN_POOL_SIZE: int = 1
     REDIS_URL: str = "redis://localhost:6379/0"
 
-    # AI & Voice Provider Selection ('ollama'/'faster_whisper'/'piper' or 'openrouter')
     AI_PROVIDER: str = "openrouter"
-    STT_PROVIDER: str = "openrouter"
-    TTS_PROVIDER: str = "openrouter"
 
-    # Local Zero-Cost AI Providers (Ollama, faster-whisper, Piper)
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "qwen2.5:3b"
     OLLAMA_TIMEOUT_SECONDS: float = 45.0
-    FASTER_WHISPER_MODEL: str = "small"
-    FASTER_WHISPER_DEVICE: str = "cpu"
-    FASTER_WHISPER_COMPUTE_TYPE: str = "int8"
-    FASTER_WHISPER_MODELS_DIR: str = str(BASE_DIR.parent.parent / "models" / "whisper")
-    PIPER_MODELS_DIR: str = str(BASE_DIR.parent.parent / "models" / "piper")
-    PIPER_VOICE_EN: str = "en_US-lessac-medium"
-    PIPER_VOICE_HI: str = "hi_IN-rohan-medium"
 
-    # AI Gateway (Optional OpenRouter & Voice Agent)
+    # AI chat provider configuration
     OPENROUTER_API_KEY: str | None = None
     OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
     OPENROUTER_MODEL: str = "anthropic/claude-3.5-sonnet"
-    OPENROUTER_STT_MODEL: str = "openai/whisper-large-v3"
-    OPENROUTER_TTS_MODEL: str = "openai/gpt-4o-mini-tts"
-    OPENROUTER_TTS_VOICE: str = "Zephyr"
-    OPENROUTER_TTS_FORMAT: str = "wav"
     AI_PRIMARY_MODEL: str = "anthropic/claude-3.5-sonnet"
     AI_FALLBACK_MODEL: str = "deepseek/deepseek-chat"
     AI_TIMEOUT_SECONDS: float = 15.0
     AI_MAX_TOKENS: int = 700
 
-    # Voice Provider Abstraction & Optional Gemini Live
-    VOICE_PROVIDER: str = "openrouter"
-    VOICE_MAX_AUDIO_BYTES: int = 10 * 1024 * 1024
-    VOICE_MAX_TTS_CHARS: int = 2000
-    GEMINI_API_KEY: str | None = None
-    GEMINI_LIVE_MODEL: str = "gemini-2.5-flash-native-audio-preview"
 
     # Railway Integration
     RAILWAY_DATA_PROVIDER: str = "sandbox"
