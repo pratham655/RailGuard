@@ -1,140 +1,147 @@
 # RailGuard 🛡️🚆
 
-> **Production-oriented, AI-powered railway journey intelligence and passenger assistance ecosystem.**
+> **AI-assisted railway journey intelligence and passenger assistance for Indian Railways.**
 
-RailGuard actively protects and assists passengers throughout their train journeys rather than merely displaying static timetable information.
+RailGuard brings train discovery, route information, provider-sourced live tracking, journey reminders, and consent-based family sharing into one web and Android experience.
 
----
+## Product capabilities
 
-## 🌟 Key Capabilities
+- **Train discovery:** Search the railway catalogue by train and station, inspect route halts, and distinguish historical timetable records from current verified schedules.
+- **Live tracking:** Display provider-sourced train status, delay, position, next-stop information, and destination ETA when available. Stale and unavailable telemetry are explicitly identified; missing values are not fabricated.
+- **Journey Guardian:** Create passenger journeys and schedule destination reminders. Reminder times can be recalculated when a live destination ETA is available. Android uses AlarmManager, with permission-aware exact/inexact scheduling and reboot recovery.
+- **Family Connect:** Share a journey through a passenger-controlled, revocable, expiring link. Public views expose limited journey information and preserve telemetry provenance.
+- **Saved places:** Authenticated passengers can save places with user-scoped backend persistence; guest preferences can remain local.
+- **Station and destination discovery:** Explore stations and destinations using the railway catalogue, with historical-data labels where applicable.
+- **Railway assistant and voice:** Optional local AI capabilities can run with locally configured models; paid AI services are not required by the core railway tracking and journey flows.
+- **Train and coach exploration:** Explore train/coach information with clear distinctions between verified information and schematic visualizations.
 
-- **Smart Journey Guardian**: Safety-critical, deterministic destination alerts (45m, 20m, 10m, 5m), station geofencing, dynamic rescheduling based on live delay, and offline alarm restoration.
-- **Resilient Live Tracking**: Clear visual provenance distinguishing official railway telemetry from passenger GPS coordinates, backed by multi-provider circuit breakers.
-- **Family Connect**: Privacy-first, passenger-controlled live journey sharing via temporary cryptographic links with automatic expiry and instant revocation.
-- **AI Railway Assistant**: Context-aware conversational intelligence powered by OpenRouter (Claude 3.5 Sonnet / DeepSeek / Mistral) conditioned on verified railway database facts with zero hallucination.
-- **3D Train & Berth Explorer**: Interactive 360° exterior and interior coach exploration (Blender + Three.js / React Three Fiber) with "Find My Berth" highlights and accessible 2D fallback.
-- **Smart Station Assistant**: Platform information, accessibility options, amenities, and walking directions.
+## Architecture
 
----
-
-## 🏗️ Architecture & Technology Stack
-
-RailGuard is organized as a modular monorepo:
+RailGuard is a monorepo:
 
 ```text
 RailGuard/
 ├── apps/
-│   ├── android/       # Native Android App (Kotlin, Jetpack Compose, Room, AlarmManager)
-│   └── web/           # Modern Web App (Next.js 16, React 19, TypeScript, Tailwind CSS v4)
+│   ├── android/       # Kotlin, Jetpack Compose, Room, AlarmManager
+│   └── web/           # Next.js, React, TypeScript, Tailwind CSS
 ├── services/
-│   └── api/           # Backend API (Python, FastAPI, Pydantic v2, Redis, MongoDB Atlas)
-├── packages/
-│   ├── api-contracts/ # Shared API contracts & generated client types
-│   └── shared-docs/   # Shared specifications, tokens, and schemas
-├── infrastructure/    # Container definitions, CI/CD, and deployment manifests
-├── docs/              # Comprehensive architecture, data strategy, security specifications
-└── scripts/           # Local environment orchestration and database seeders
+│   └── api/           # Python, FastAPI, Pydantic, MongoDB Atlas
+├── docs/              # Architecture, data strategy and security documentation
+└── scripts/           # Development and data utilities
 ```
 
-### Approved Stack
-- **Android**: Kotlin 2.1, Jetpack Compose, Room Database, AlarmManager, WorkManager, native GPS & Geofencing.
-- **Web**: Next.js 16 (v16.4.6), React 19, TypeScript, Tailwind CSS v4, Three.js / React Three Fiber, MapLibre.
-- **Backend**: Python 3.12+, FastAPI, Pydantic v2, Motor (MongoDB Atlas async driver), Redis.
-- **Database & Cache**: MongoDB Atlas (geospatial 2dsphere & compound indexes), Redis (distributed caching & rate limits).
-- **AI Gateway**: OpenRouter API with configurable model fallback and backend-only key isolation.
-- **Quality & Testing**: Pytest, Vitest, JUnit, Playwright/Espresso.
+### Main technologies
 
----
+| Layer | Technologies |
+|---|---|
+| Web | Next.js 16, React 19, TypeScript, Tailwind CSS v4 |
+| Android | Kotlin, Jetpack Compose, Room, AlarmManager |
+| Backend | Python, FastAPI, Pydantic |
+| Database | MongoDB Atlas |
+| Railway data | Curated verified records, DataMeet station baseline, archival timetable baseline, and optional RailCore live lookup |
+| Local AI | Ollama, faster-whisper and Piper when locally installed/configured |
+| Testing | Pytest, Vitest, Gradle/JUnit and Robolectric |
 
-## 📡 API Endpoints (v1)
+### Railway data integrity
 
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/health` & `/api/v1/health` | Comprehensive API & database diagnostic health check |
-| `GET` | `/api/v1/trains/search?q={query}` | Search trains by number, name, or terminal station |
-| `GET` | `/api/v1/trains/{train_number}` | Retrieve train details, operating days, and classes |
-| `GET` | `/api/v1/trains/{train_number}/route` | Retrieve full station halt sequence and scheduled timetable |
-| `GET` | `/api/v1/stations/search?q={query}` | Search stations by code, city, name, or state |
-| `GET` | `/api/v1/stations/{station_code}` | Retrieve station coordinates and amenities |
-| `POST` | `/api/v1/journeys` | Create passenger journey with route validation and alert preferences |
-| `GET` | `/api/v1/journeys` | List active and past passenger journeys |
-| `GET` | `/api/v1/journeys/{journey_id}` | Retrieve specific passenger journey |
+Railway information is labelled by its source and freshness. The timetable baseline includes archival 2017 records and must not be interpreted as a current operating schedule. Live telemetry may be unavailable, stale, rate-limited, or unsupported for a train/date. In those cases RailGuard should show the limitation instead of inventing a position, speed, delay, platform, or ETA.
 
----
+## API overview
 
-## 🚀 Getting Started
+The API is versioned under `/api/v1`. Interactive documentation is available from a running backend at `/docs`.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/health` | API health |
+| GET | `/api/v1/health/ops` | Sanitized operational diagnostics |
+| GET | `/api/v1/trains/search` | Train search |
+| GET | `/api/v1/trains/{train_number}/route` | Train route and halt sequence |
+| GET | `/api/v1/stations/search` | Station search |
+| GET | `/api/v1/destinations/{station_code}/discover` | Destination discovery |
+| GET | `/api/v1/tracking/{train_number}` | Live train tracking when available |
+| POST | `/api/v1/journeys` | Create a passenger journey |
+| GET | `/api/v1/journeys` | List the authenticated user's journeys |
+| POST | `/api/v1/tracking/journeys/{journey_id}/recalculate-alerts` | Recalculate journey reminders from available live ETA |
+| POST | `/api/v1/family/shares` | Create a consent-based family share |
+| GET | `/api/v1/family/shares/{token}` | Read a public family-share view |
+| GET/POST | `/api/v1/saved-places` | List or save authenticated user's places |
+| DELETE | `/api/v1/saved-places/{place_id}` | Remove an authenticated user's saved place |
+
+Refer to the FastAPI OpenAPI schema for request parameters, authentication requirements, and response models.
+
+## Getting started
 
 ### Prerequisites
-- **Node.js**: `v20+` (v24 LTS recommended)
-- **Python**: `3.12+`
-- **Android Studio**: Ladybug / Meerkat (for Android native build)
-- **Docker** (optional, for local MongoDB & Redis): `docker compose up -d`
 
-### 1. Repository Setup
+- Node.js compatible with the web app's package configuration
+- Python 3.12+
+- JDK 17 and Android SDK for Android development
+- MongoDB Atlas account or a compatible local MongoDB setup
+
+### 1. Clone the repository
+
 ```bash
-# Clone the repository
 git clone https://github.com/pratham655/RailGuard.git
 cd RailGuard
-
-# Copy environment variables
-cp .env.example .env
 ```
 
-### 2. Backend API Service
-```bash
+### 2. Backend API
+
+From `services/api`, create and activate a virtual environment, install the pinned requirements, configure the backend environment variables, then start the API:
+
+```powershell
 cd services/api
-
-# Create and activate virtual environment
-python -m venv venv
-# On Windows:
-.\venv\Scripts\activate
-# On Linux/macOS:
-source venv/bin/activate
-
-# Install dependencies
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-
-# Run automated tests
-pytest
-
-# Start development server
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
-Interactive API documentation will be available at:
-- Swagger UI: `http://localhost:8000/docs`
-- ReDoc: `http://localhost:8000/redoc`
-- Health check: `http://localhost:8000/health` or `http://localhost:8000/api/v1/health`
 
-### 3. Web Application
-```bash
-cd apps/web
+API documentation: `http://127.0.0.1:8000/docs`
 
-# Install dependencies
+Keep secrets in local environment files. Never commit database credentials, API keys, access tokens, or private signing keys.
+
+### 3. Web application
+
+From `apps/web`:
+
+```powershell
 npm install
-
-# Run automated tests
 npm test
-
-# Start Next.js development server
 npm run dev
 ```
-Web client will be accessible at: `http://localhost:3000`
 
-### 4. Android Application
-1. Open Android Studio.
-2. Select **Open** and point to `RailGuard/apps/android`.
-3. Allow Gradle to sync dependencies.
-4. Run on an Android Emulator or physical device (API 26+).
+Web app: `http://localhost:3000`
 
----
+For a production build:
 
-## 📖 Key Documentation
-- [Architecture Blueprint](file:///C:/Users/pallavi/.gemini/antigravity/scratch/RailGuard/docs/ARCHITECTURE.md)
-- [Implementation Plan & Milestones](file:///C:/Users/pallavi/.gemini/antigravity/scratch/RailGuard/docs/IMPLEMENTATION_PLAN.md)
-- [Data Strategy & Provider Ingestion](file:///C:/Users/pallavi/.gemini/antigravity/scratch/RailGuard/docs/DATA_STRATEGY.md)
-- [Security & Privacy Guidelines](file:///C:/Users/pallavi/.gemini/antigravity/scratch/RailGuard/docs/SECURITY_AND_PRIVACY.md)
+```powershell
+npm run build
+```
 
----
+### 4. Android application
 
-## 🛡️ License & Contributing
-Proprietary / RailGuard Engineering Team. All rights reserved.
+Open `apps/android` in Android Studio, allow Gradle to sync, then run the app on an emulator or physical Android device. The debug API base URL must point to the backend reachable from that device (for the standard Android emulator, the host machine is commonly reachable at `10.0.2.2`).
+
+Build and run local unit tests with:
+
+```powershell
+.\gradlew.bat testDebugUnitTest assembleDebug --no-daemon
+```
+
+Real-device/emulator testing is required for notification permission UX, exact/inexact alarm behavior, Doze behavior, and reboot recovery. A successful JVM test or APK build alone does not verify those device behaviors.
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+- [Railway data strategy](docs/DATA_STRATEGY.md)
+- [Security and privacy](docs/SECURITY_AND_PRIVACY.md)
+
+## Project status
+
+Phase 7 implementation and automated regression results have been reported complete across the backend, web frontend, and Android build. Android physical-device/emulator verification remains a release-readiness requirement. Production deployment and operational validation are separate from local build/test success.
+
+## License
+
+Proprietary. All rights reserved.
