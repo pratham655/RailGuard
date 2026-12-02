@@ -1,88 +1,188 @@
-# ==============================================================================
-# RAILGUARD ENVIRONMENT CONFIGURATION TEMPLATE
-# ==============================================================================
-# Copy this file to .env in local development. Never commit real secrets.
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import React from "react";
+import { PhotographicHero } from "../components/ui/PhotographicHero";
+import { TravelInspirationStrip } from "../components/TravelInspirationStrip";
+import { AssistantChatModal } from "../components/AssistantChatModal";
 
-# ------------------------------------------------------------------------------
-# 1. APPLICATION & RUNTIME SETTINGS
-# ------------------------------------------------------------------------------
-ENVIRONMENT=development
-LOG_LEVEL=INFO
-SECRET_KEY=change_this_to_a_secure_random_64_char_secret_key_in_production
-ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+describe("Railway Photography & Text Assistant", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
 
-# ------------------------------------------------------------------------------
-# 2. FASTAPI BACKEND CONFIGURATION
-# ------------------------------------------------------------------------------
-API_HOST=0.0.0.0
-API_PORT=8000
-API_V1_PREFIX=/api/v1
+  it("renders PhotographicHero with verified Wikimedia railway attribution and clean fallback", async () => {
+    const heroData = {
+      section: "discovery",
+      headline_tag: "Semi-High-Speed Rail",
+      title: "Vande Bharat Express",
+      caption: "Indigenous semi-high-speed trainset.",
+      disclaimer: "Representative rolling-stock photograph via Wikimedia Commons.",
+      retrieved_at_utc: "2026-12-01T00:00:00Z",
+      media: {
+        image_url: "https://upload.wikimedia.org/wikipedia/commons/vande_bharat.jpg",
+        thumbnail_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/vande_bharat.jpg",
+        alt_text: "Vande Bharat Express train operated by Indian Railways",
+        source_name: "Wikimedia Commons / Wikipedia",
+        license_name: "CC BY-SA",
+        attribution_text: "Photo via Wikimedia Commons • Vande Bharat Express",
+        source_page_url: "https://en.wikipedia.org/wiki/Vande_Bharat_Express",
+        is_verified_photo: true,
+      },
+    };
 
-# ------------------------------------------------------------------------------
-# 3. DATABASE (MONGODB ATLAS)
-# ------------------------------------------------------------------------------
-# Example: mongodb+srv://<user>:<password>@cluster0.example.mongodb.net/railguard?retryWrites=true&w=majority
-MONGODB_URI=mongodb://localhost:27017
-MONGODB_DATABASE_NAME=railguard_dev
+    render(
+      <PhotographicHero
+        section="discovery"
+        initialHero={heroData}
+        title="Explore Express Corridors"
+        subtitle="Verified schedules across India."
+      />
+    );
 
-# ------------------------------------------------------------------------------
-# 4. CACHE & BACKGROUND JOBS (REDIS)
-# ------------------------------------------------------------------------------
-REDIS_URL=redis://localhost:6379/0
+    const img = screen.getByRole("img", { name: /Vande Bharat Express train operated by Indian Railways/i });
+    expect(img.getAttribute("src")).toContain("wikimedia.org");
+    expect(screen.getByText(/Photo via Wikimedia Commons/i)).toBeDefined();
+    expect(screen.getByLabelText(/Inspect photo source and license/i)).toBeDefined();
 
-# ------------------------------------------------------------------------------
-# 5. TEXT AI PROVIDER (LOCAL-FIRST; OPTIONAL CLOUD CHAT)
-AI_PROVIDER=ollama
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=qwen2.5:3b
-OLLAMA_TIMEOUT_SECONDS=45.0
+    // Offline / unverified fallback renders zero broken <img> tags
+    const offlineData = {
+      ...heroData,
+      media: { ...heroData.media, image_url: null, thumbnail_url: null, is_verified_photo: false },
+    };
+    const { container } = render(
+      <PhotographicHero section="dashboard" initialHero={offlineData} title="Offline Hero" />
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("Offline Hero")).toBeDefined();
+  });
 
-# Optional cloud text-chat provider (only used when AI_PROVIDER=openrouter)
-OPENROUTER_API_KEY=your_openrouter_api_key_here
-OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
-OPENROUTER_MODEL=anthropic/claude-3.5-sonnet
-AI_PRIMARY_MODEL=anthropic/claude-3.5-sonnet
-AI_FALLBACK_MODEL=deepseek/deepseek-chat
-AI_TIMEOUT_SECONDS=15.0
-AI_MAX_TOKENS=700
+  it("renders TravelInspirationStrip cards when gallery endpoint responds", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        total: 2,
+        attribution_summary: "Wikimedia Commons licensed railway media",
+        items: [
+          {
+            section: "discovery",
+            headline_tag: "Semi-High-Speed Rail",
+            title: "Vande Bharat Showcase",
+            caption: "Modern chair-car express.",
+            retrieved_at_utc: "2026-12-01T00:00:00Z",
+            media: {
+              image_url: "https://upload.wikimedia.org/vb.jpg",
+              thumbnail_url: "https://upload.wikimedia.org/vb.jpg",
+              alt_text: "Vande Bharat Express",
+              source_name: "Wikimedia Commons",
+              license_name: "CC BY-SA",
+              attribution_text: "Wikimedia",
+              source_page_url: "https://en.wikipedia.org/wiki/Vande_Bharat_Express",
+              is_verified_photo: true,
+            },
+          },
+        ],
+      }),
+    } as any);
 
-# ------------------------------------------------------------------------------
-# 6. RAILWAY DATA PROVIDER INTEGRATION
-# ------------------------------------------------------------------------------
-# Provider mode: 'sandbox' (dev only), 'database' (verified MongoDB cache), 'live_rapidapi' (authorized IRCTC gateway)
-RAILWAY_DATA_PROVIDER=sandbox
-# CRITICAL SAFETY: In production, USE_MOCK_RAILWAY_PROVIDER MUST be false.
-USE_MOCK_RAILWAY_PROVIDER=true
-PRIMARY_RAILWAY_API_URL=https://irctc1.p.rapidapi.com/api/v1
-PRIMARY_RAILWAY_API_HOST=irctc1.p.rapidapi.com
-PRIMARY_RAILWAY_API_KEY=your_authorized_railway_rapidapi_key_here
-RAILWAY_PROVIDER_TIMEOUT_SECONDS=5.0
-RAILWAY_PROVIDER_MAX_RETRIES=2
-RAILWAY_CACHE_TTL_SECONDS=60
+    render(<TravelInspirationStrip />);
 
-# ------------------------------------------------------------------------------
-# 7. FIREBASE CLOUD MESSAGING (PUSH NOTIFICATIONS)
-# ------------------------------------------------------------------------------
-FIREBASE_CREDENTIALS_PATH=
-FIREBASE_PROJECT_ID=railguard-app
+    await waitFor(() => {
+      expect(screen.getByText("Railway Travel Inspiration")).toBeDefined();
+      expect(screen.getByText("Vande Bharat Showcase")).toBeDefined();
+    });
+  });
 
-# ------------------------------------------------------------------------------
-# 8. AUTHENTICATION, GOOGLE OAUTH & DESTINATION DISCOVERY
-# ------------------------------------------------------------------------------
-PUBLIC_WEB_URL=http://localhost:3000
-GOOGLE_CLIENT_ID=
-GOOGLE_PLACES_API_KEY=
-OPENTRIPMAP_API_KEY=
+  it("supports AssistantChatModal OpenRouter model provenance, error retry, and reset", async () => {
+    let callCount = 0;
+    global.fetch = vi.fn().mockImplementation(async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        return { ok: false, status: 503 } as any;
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          response: "Train 12951 scheduled departure is grounded.",
+          model_used: "openai/gpt-4o-mini",
+          provider_id: "openrouter",
+          used_external_llm: true,
+          tools_called: ["train_schedule_lookup"],
+        }),
+      } as any;
+    });
 
-# ------------------------------------------------------------------------------
-# 9. SENTRY & MONITORING
-# ------------------------------------------------------------------------------
-SENTRY_DSN=
-NEXT_PUBLIC_SENTRY_DSN=
+    render(<AssistantChatModal isOpen={true} onClose={vi.fn()} />);
 
-# ------------------------------------------------------------------------------
-# 9. WEB CLIENT CONFIGURATION (NEXT.JS)
-# ------------------------------------------------------------------------------
-NEXT_PUBLIC_API_URL=http://localhost:8000
-NEXT_PUBLIC_WS_URL=ws://localhost:8000/ws
-NEXT_PUBLIC_MAP_STYLE_URL=https://demotiles.maplibre.org/style.json
+    const input = screen.getByPlaceholderText(/Ask about delays, coach layout, stations/i);
+    fireEvent.change(input, { target: { value: "Check 12951 schedule" } });
+    fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Retry Request/i)).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByText(/Retry Request/i));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Train 12951 scheduled departure is grounded/i)).toBeDefined();
+      expect(screen.getByText(/OpenRouter \(openai\/gpt-4o-mini\)/i)).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /reset conversation/i }));
+    expect(screen.queryByText(/Train 12951 scheduled departure is grounded/i)).toBeNull();
+  });
+
+  it("sends conversation_history across turns in AssistantChatModal and differentiates schedule vs greeting provenance", async () => {
+    const capturedBodies: any[] = [];
+    global.fetch = vi.fn().mockImplementation(async (_url: string, init: any) => {
+      const body = JSON.parse(init.body);
+      capturedBodies.push(body);
+      if (body.message === "Hi") {
+        return {
+          ok: true,
+          json: async () => ({
+            response: "Hello! Ask me about any train.",
+            tools_called: [],
+            used_external_llm: false,
+            model_used: "railguard_verified_grounding_engine",
+          }),
+        } as any;
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          response: "Verified schedule for Train 12951. Live telemetry is currently unavailable.",
+          tools_called: ["get_verified_schedule_catalogue"],
+          used_external_llm: false,
+          model_used: "railguard_verified_grounding_engine",
+        }),
+      } as any;
+    });
+
+    render(<AssistantChatModal isOpen={true} onClose={vi.fn()} />);
+
+    const input = screen.getByPlaceholderText(/Ask about delays, coach layout, stations/i);
+    fireEvent.change(input, { target: { value: "Hi" } });
+    fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Hello! Ask me about any train/i)).toBeDefined();
+    });
+    // Greeting should NOT render Verified Railway Telemetry badge
+    expect(screen.queryByText(/Source: Verified Railway Telemetry/i)).toBeNull();
+
+    // Second turn must send conversation_history including first turn
+    fireEvent.change(input, { target: { value: "Is train 12951 delayed?" } });
+    fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Source: Railway Schedule Directory/i)).toBeDefined();
+    });
+
+    expect(capturedBodies.length).toBeGreaterThanOrEqual(2);
+    const secondPayload = capturedBodies[capturedBodies.length - 1];
+    expect(Array.isArray(secondPayload.conversation_history)).toBe(true);
+    expect(secondPayload.conversation_history.some((m: any) => m.content === "Hi")).toBe(true);
+  });
+
+});
