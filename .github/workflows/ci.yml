@@ -17,6 +17,13 @@ jobs:
   backend:
     name: Backend tests
     runs-on: ubuntu-latest
+    # CI exercises the curated database provider's deterministic in-memory fallback.
+    # The sandbox intentionally contains only a tiny sample catalogue and is not the
+    # fixture source for integration-style API tests.
+    env:
+      ENVIRONMENT: testing
+      RAILWAY_DATA_PROVIDER: database
+      USE_MOCK_RAILWAY_PROVIDER: "false"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
