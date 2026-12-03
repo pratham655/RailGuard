@@ -278,6 +278,29 @@ class UserRepository:
                 return s
         return None
 
+    async def is_session_active(self, session_id: str, user_id: str) -> bool:
+        """Return whether the access token's backing session is still active."""
+        now_iso = datetime.now(timezone.utc).isoformat()
+        if self._ensure_db_in_production():
+            session = await db_manager.db.user_sessions.find_one(
+                {
+                    "session_id": session_id,
+                    "user_id": user_id,
+                    "is_revoked": False,
+                    "expires_at_utc": {"$gt": now_iso},
+                },
+                {"_id": 0, "session_id": 1},
+            )
+            return session is not None
+
+        session = self._sessions_memory.get(session_id)
+        return bool(
+            session
+            and session.get("user_id") == user_id
+            and not session.get("is_revoked")
+            and session.get("expires_at_utc", "") > now_iso
+        )
+
     async def rotate_refresh_session(
         self,
         session_id: str,
