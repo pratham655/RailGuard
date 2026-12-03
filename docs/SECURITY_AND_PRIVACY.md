@@ -19,8 +19,8 @@ Operational note: immediate access-token revocation depends on the active-sessio
 - MongoDB is the persistence layer. Production startup fails when MongoDB is missing, unreachable, or configured with localhost.
 - Session expiry and family-share expiry use MongoDB TTL indexes where configured.
 - MongoDB connection diagnostics redact URI credentials before logging.
-- Shared rate limiting uses atomic MongoDB updates when the database is connected, with a bounded in-memory fallback for development/test/offline operation.
-- Assistant, auth, and family-share routes use the shared MongoDB-backed atomic fixed-window limiter when MongoDB is connected. A bounded in-memory fallback exists for development/test/offline operation; it is not distributed across workers.
+- Shared rate limiting uses atomic MongoDB updates. A bounded in-memory fallback is permitted only outside production; production returns HTTP 503 if the MongoDB limiter is unavailable or its atomic update fails.
+- Assistant, auth, and family-share routes use the shared MongoDB-backed atomic fixed-window limiter. A bounded in-memory fallback exists only for development/test/offline operation and is not distributed across workers. Production fails closed with HTTP 503 if the MongoDB limiter cannot enforce the request limit.
 
 No Redis-backed token blocklist or Redis rate limiter is implemented by the current API code. Do not provision Redis or claim Redis guarantees based on old architecture drafts.
 
@@ -51,7 +51,7 @@ No Redis-backed token blocklist or Redis rate limiter is implemented by the curr
 - [ ] Verify the cookie CSRF Origin guard in staging behind the deployed reverse proxy, including legitimate web requests and rejected cross-origin requests.
 - [x] Automated regression coverage verifies that logout invalidates the existing access token and that access tokens without a valid session claim are rejected. Refresh rotation rejects replay of the prior token; password reset revokes all existing sessions.
 - [ ] Verify refresh-token replay, logout, password-reset revocation, and cross-worker session invalidation against the deployed staging environment.
-- [ ] Verify the shared limiter is active against MongoDB in staging and confirm the hosting proxy overwrites or securely appends forwarding headers before relying on client IP limits.
+- [ ] Verify the shared limiter is active against MongoDB in staging and confirm the hosting proxy overwrites or securely appends forwarding headers before relying on client IP limits. Production must return HTTP 503, not fall back to per-worker memory, if limiter writes fail.
 - [ ] Verify CORS against the exact deployed HTTPS web origin.
 - [ ] Verify secrets are configured only in hosting secret managers and never exposed to the web bundle.
 - [ ] Review MongoDB Atlas least-privilege users, network allowlist, backups, restore procedure, and alerts.
