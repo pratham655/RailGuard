@@ -318,3 +318,17 @@ async def test_google_oauth_rejects_unverified_email():
 
         assert response.status_code == 401
         assert response.json()["detail"] == "Google account email must be verified."
+
+
+@pytest.mark.asyncio
+async def test_refresh_endpoint_is_rate_limited_before_token_validation():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        responses = []
+        for _ in range(10):
+            responses.append(await client.post("/api/v1/auth/refresh", json={}))
+        assert all(response.status_code == 401 for response in responses)
+
+        limited = await client.post("/api/v1/auth/refresh", json={})
+        assert limited.status_code == 429
+        assert int(limited.headers["Retry-After"]) > 0
