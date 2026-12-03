@@ -109,3 +109,26 @@ async def test_public_login_is_not_blocked_by_stale_auth_cookie():
 
     assert response.status_code == 401
     assert response.json()["detail"] == "Invalid email or password."
+
+
+@pytest.mark.asyncio
+async def test_refresh_with_body_token_ignores_stale_auth_cookie():
+    from unittest.mock import AsyncMock
+    from app.repositories.user import get_user_repository
+
+    fake_repo = type("FakeUserRepository", (), {})()
+    fake_repo.validate_refresh_session = AsyncMock(return_value=None)
+    app.dependency_overrides[get_user_repository] = lambda: fake_repo
+
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.post(
+                "/api/v1/auth/refresh",
+                json={"refresh_token": "explicit-body-token"},
+                headers={"Cookie": "railguard_access_token=stale-access-cookie"},
+            )
+        assert response.status_code == 401
+        assert response.json()["detail"] == "Refresh token expired or invalid."
+    finally:
+        app.dependency_overrides.pop(get_user_repository, None)
