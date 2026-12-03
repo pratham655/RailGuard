@@ -7,7 +7,7 @@ This document describes behavior present in the repository. It separates impleme
 - Local passwords are hashed with Python hashlib.scrypt using n=2^14, r=8, p=1 and a random 16-byte salt.
 - Access tokens are custom HMAC-SHA256 (HS256) JWTs with a 15-minute default lifetime.
 - Refresh tokens are generated as high-entropy URL-safe values. Session records are persisted by the user repository; verify refresh, rotation, reuse detection, and revocation behavior against the auth endpoints and tests before release.
-- Web auth cookies are HttpOnly, use SameSite=Lax, and set Secure when ENVIRONMENT=production.
+- Web auth cookies are HttpOnly, use SameSite=Lax, and set Secure when ENVIRONMENT=production. State-changing requests carrying RailGuard auth cookies must also include an Origin matching ALLOWED_ORIGINS; missing and untrusted origins are rejected. Bearer-only requests are not subject to this cookie CSRF guard.
 - Google sign-in rejects unverified email claims and requires issuer, expiry, and an exact audience match against GOOGLE_CLIENT_ID. If the client ID is absent, Google sign-in fails closed.
 - Production startup rejects the development secret, non-HTTPS or wildcard CORS origins, localhost public URLs, sandbox/mock railway providers, and missing keys for explicitly selected live providers.
 
@@ -47,7 +47,7 @@ No Redis-backed token blocklist or Redis rate limiter is implemented by the curr
 
 ## 6. Release gates — verify before public launch
 
-- [ ] Confirm cookie behavior and CSRF protections for every state-changing cookie-authenticated endpoint.
+- [ ] Verify the cookie CSRF Origin guard in staging behind the deployed reverse proxy, including legitimate web requests and rejected cross-origin requests.
 - [ ] Verify refresh-token rotation, reuse detection, logout, password reset, and session revocation against tests.
 - [ ] Decide whether immediate access-token revocation is required; current signed access tokens may remain valid until their 15-minute expiry after logout, password reset, or session revocation.
 - [ ] Verify the shared limiter is active against MongoDB in staging and confirm the hosting proxy overwrites or securely appends forwarding headers before relying on client IP limits.
