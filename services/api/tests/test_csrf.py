@@ -132,3 +132,29 @@ async def test_refresh_with_body_token_ignores_stale_auth_cookie():
         assert response.json()["detail"] == "Refresh token expired or invalid."
     finally:
         app.dependency_overrides.pop(get_user_repository, None)
+
+
+@pytest.mark.asyncio
+async def test_cookie_only_refresh_requires_trusted_origin():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/auth/refresh",
+            headers={"Cookie": "railguard_refresh_token=cookie-refresh-token"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Untrusted origin for cookie-authenticated request."
+
+
+@pytest.mark.asyncio
+async def test_cookie_only_logout_requires_trusted_origin():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/auth/logout",
+            headers={"Cookie": "railguard_refresh_token=cookie-refresh-token"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Untrusted origin for cookie-authenticated request."
