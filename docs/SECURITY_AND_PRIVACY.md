@@ -1,92 +1,63 @@
-# RailGuard Security & Privacy Architecture
+# RailGuard Security & Privacy — Implemented Controls and Release Gates
 
-## 1. Core Security & Privacy Philosophy
+This document describes behavior present in the repository. It separates implemented controls from work that still requires verification. It is not a certification of legal compliance or a substitute for a security assessment.
 
-RailGuard handles sensitive passenger data: real-time geographical coordinates, travel itineraries, PNR documents, and emergency contacts. The system adheres to **Privacy by Design** (GDPR, Digital Personal Data Protection Act compliance):
+## 1. Authentication and credentials
 
-1. **Explicit Passenger Consent**: Geolocation tracking and family sharing are disabled by default. They require explicit, granular user activation.
-2. **Zero Covert Tracking**: Visual indicators (persistent Android notification and web status badge) are always active when location sharing is enabled.
-3. **Strict Ephemerality**: Live location breadcrumbs are not stored indefinitely. Only the latest valid coordinate ping is kept during an active journey, and all location history is purged within 24 hours of journey arrival.
-4. **No Direct Database Exposure**: Clients communicate solely through authenticated, rate-limited REST/WebSocket API endpoints. MongoDB is strictly bound to internal VPC subnets.
+- Local passwords are hashed with Python hashlib.scrypt using n=2^14, r=8, p=1 and a random 16-byte salt.
+- Access tokens are custom HMAC-SHA256 (HS256) JWTs with a 15-minute default lifetime.
+- Refresh tokens are generated as high-entropy URL-safe values. Session records are persisted by the user repository; verify refresh, rotation, reuse detection, and revocation behavior against the auth endpoints and tests before release.
+- Web auth cookies are HttpOnly, use SameSite=Lax, and set Secure when ENVIRONMENT=production.
+- Google sign-in token validation checks issuer, expiry, and audience when GOOGLE_CLIENT_ID is configured.
+- Production startup rejects the development secret, non-HTTPS or wildcard CORS origins, localhost public URLs, sandbox/mock railway providers, and missing keys for explicitly selected live providers.
 
----
+Important limitation: do not describe access-token revocation as instantaneous unless every protected request checks a revocation/session record. A signed access JWT can remain valid until expiry unless the implementation adds such a check.
 
-## 2. Authentication & Session Management
+## 2. Database and persistence
 
-- **Passwords**: Hashed using `argon2id` (or `bcrypt` with cost factor 12). Plaintext passwords never touch logs or persistent storage.
-- **Tokens**:
-  - Short-lived Access Tokens (JWT, RS256 or HS256 with 256-bit entropy, 15-minute expiration).
-  - Long-lived Refresh Tokens (Opaque UUIDv4 stored in HTTP-only, Secure, SameSite=Strict cookies on web; secure Android EncryptedSharedPreferences/KeyStore).
-  - Instant token revocation via Redis token blocklist on password change or logout.
-- **Mobile OTP / 2FA**: Rate-limited to max 3 attempts per 10-minute window with cryptographically random OTP generation.
+- MongoDB is the persistence layer. Production startup fails when MongoDB is missing, unreachable, or configured with localhost.
+- Session expiry and family-share expiry use MongoDB TTL indexes where configured.
+- MongoDB connection diagnostics redact URI credentials before logging.
+- Shared rate limiting uses atomic MongoDB updates when the database is connected, with a bounded in-memory fallback for development/test/offline operation.
+- The assistant endpoint currently has its own in-process rate-limit implementation. It is not a distributed, multi-worker limiter and must be reviewed before scaling the API horizontally.
 
----
+No Redis-backed token blocklist or Redis rate limiter is implemented by the current API code. Do not provision Redis or claim Redis guarantees based on old architecture drafts.
 
-## 3. Family Connect: Privacy-Preserving Journey Sharing
+## 3. Family Connect and passenger privacy
 
-Family Connect allows passengers to share their live journey progress with trusted contacts without exposing persistent access or personal accounts.
+- Family share tokens are generated using Python secrets.
+- The repository stores a SHA-256 token hash for lookup and sets an expiry timestamp.
+- Production family-share persistence requires MongoDB; database read/write failures are surfaced rather than silently falling back to memory.
+- Public family views use a restricted response model. Verify that account identifiers and unrelated passenger data are never exposed.
+- Sharing must remain passenger-initiated, revocable, and time-limited. Verify revocation and expiry behavior in staging before release.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Passenger as Passenger (App)
-    participant API as RailGuard Backend
-    participant Redis as Redis Cache
-    actor Family as Family Member (Browser)
+## 4. Railway data integrity
 
-    Passenger->>API: POST /api/v1/family/shares (Duration: Journey + 1h)
-    API->>Redis: Generate Ephemeral Token (UUIDv4, TTL=Journey+1h)
-    API-->>Passenger: Shareable Link (https://railguard.app/track/{token})
-    Passenger->>Family: Send link via WhatsApp/SMS
-    Family->>API: GET /api/v1/family/shares/{token}
-    API->>Redis: Validate Token & TTL
-    API-->>Family: Sanitized Journey State (ETA, Current Station, Last Known Coords)
-    
-    opt Revocation
-        Passenger->>API: POST /api/v1/family/shares/{token}/revoke
-        API->>Redis: Invalidate Token Immediately
-        Family->>API: GET /api/v1/family/shares/{token}
-        API-->>Family: HTTP 404 (Share Expired or Revoked)
-    end
-```
+- Historical 2017 timetable records are archival data, not current operating schedules.
+- Live telemetry must retain provider provenance and freshness. Stale, unavailable, unsupported, and rate-limited responses must not be presented as current live status.
+- Production must set USE_MOCK_RAILWAY_PROVIDER=false and select RAILWAY_DATA_PROVIDER=database for schedule/catalogue-only operation, or railcore when a valid authorized RailCore key is available.
+- Do not enable background polling that consumes provider quota without explicit product need and user visibility.
 
-### Privacy Safeguards:
-- **No Account Required for Family Viewers**: Viewers access only the specific journey via cryptographic token.
-- **Sanitized Projection**: Family viewers see train progress, current station, and estimated arrival. They cannot access passenger profile, tickets, payment data, or other journeys.
-- **Instant Revocation**: Passenger can kill the share token at any moment with a single tap.
-- **Automatic Expiration**: Tokens expire automatically 2 hours after scheduled or actual destination arrival.
+## 5. Rate limits and operational protection
 
----
+- Auth and other routes that call the shared rate limiter use MongoDB-backed atomic fixed-window counters when MongoDB is available.
+- The assistant currently uses a local in-process limiter; this is a known production hardening item.
+- Verify reverse-proxy client IP handling before trusting forwarded headers. Configure trusted proxies at the hosting layer; do not accept arbitrary client-supplied forwarding headers as authoritative.
+- Monitor 401/403/429/5xx responses, provider throttling, MongoDB connectivity, and application exceptions.
 
-## 4. API Security, Rate Limiting & Input Validation
+## 6. Release gates — verify before public launch
 
-- **Pydantic v2 Validation**: Every inbound JSON payload is strictly validated against schemas before reaching business logic handlers. Extraneous fields are stripped (`extra = 'forbid'`).
-- **Distributed Rate Limiting**: Redis Token Bucket algorithm:
-  - Auth endpoints (`/login`, `/register`, `/otp`): 5 requests / minute / IP.
-  - Tracking & search endpoints: 60 requests / minute / IP.
-  - AI Assistant endpoints: 15 requests / minute / authenticated user.
-- **CORS Policy**: Restricted strictly to authorized web domains (`https://railguard.app`, `http://localhost:3000` in development). Wildcard `*` origins are forbidden.
-- **Security Headers**: Standard OWASP recommendations enforced on every response:
-  - `X-Content-Type-Options: nosniff`
-  - `X-Frame-Options: DENY`
-  - `Strict-Transport-Security: max-age=31536000; includeSubDomains`
-  - `Content-Security-Policy: default-src 'self' ...`
+- [ ] Confirm cookie behavior and CSRF protections for every state-changing cookie-authenticated endpoint.
+- [ ] Verify refresh-token rotation, reuse detection, logout, password reset, and session revocation against tests.
+- [ ] Review the assistant in-process rate limiter and replace it with the shared limiter before multi-worker scaling.
+- [ ] Verify CORS against the exact deployed HTTPS web origin.
+- [ ] Verify secrets are configured only in hosting secret managers and never exposed to the web bundle.
+- [ ] Review MongoDB Atlas least-privilege users, network allowlist, backups, restore procedure, and alerts.
+- [ ] Confirm public family-share responses expose only intended fields and revoked/expired links stop working.
+- [ ] Verify production logs do not contain passwords, tokens, full MongoDB URIs, or unnecessary passenger data.
+- [ ] Perform dependency and container image vulnerability checks.
+- [ ] Record a tested rollback target and deployment owner.
 
----
+## 7. Data minimization
 
-## 5. Android Native Safety & Permission Principles
-
-- **Android 14+ / 15 Exact Alarm Permissions**: Requests `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM` with clear in-app justification for destination wake-up alarms.
-- **Location Permissions**:
-  - Requests `ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION` only when the user explicitly begins an active journey.
-  - Background location (`ACCESS_BACKGROUND_LOCATION`) is accompanied by an unambiguous educational dialog explaining that geofence alerts require background station checks.
-- **Foreground Service Transparency**: A sticky system notification displays current journey status, next station ETA, and an immediate "Stop Journey Tracking" action button.
-- **Local Storage Encryption**: Android Room database secured using SQLCipher where sensitive passenger itineraries are cached.
-
----
-
-## 6. Audit Logging & Compliance
-
-- Sensitive operations (admin actions, share token creation, password changes, account deletions) append an immutable record to the `admin_audit_logs` MongoDB collection.
-- Logs omit sensitive PII (passwords, complete national identity numbers, full payment details).
-- Account deletion fully purges user profile, saved passengers, past journey records, and cached preferences within 72 hours.
+Collect only information needed for the feature being used. Journey and family-sharing information is sensitive travel data. Keep retention periods explicit, avoid collecting PNR or identity documents unless a separately reviewed feature requires them, and provide clear user controls for sharing and account/session management.

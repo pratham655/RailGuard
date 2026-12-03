@@ -103,12 +103,12 @@ Keep secrets in local environment files. Never commit database credentials, API 
 
 ### 3. Web application
 
-From `apps/web`:
+From the repository root:
 
 ```powershell
 npm install
-npm test
-npm run dev
+npm run web:test
+npm run web:dev
 ```
 
 Web app: `http://localhost:3000`
@@ -116,7 +116,7 @@ Web app: `http://localhost:3000`
 For a production build:
 
 ```powershell
-npm run build
+npm run web:build
 ```
 
 ### 4. Android application
@@ -138,9 +138,9 @@ Real-device/emulator testing is required for notification permission UX, exact/i
 - [Railway data strategy](docs/DATA_STRATEGY.md)
 - [Security and privacy](docs/SECURITY_AND_PRIVACY.md)
 
-## Project status
+## Production readiness
 
-Phase 7 implementation and automated regression results have been reported complete across the backend, web frontend, and Android build. Android physical-device/emulator verification remains a release-readiness requirement. Production deployment and operational validation are separate from local build/test success.
+Use [the Phase 8 production-readiness gate](docs/PHASE_8_PRODUCTION_READINESS.md) before deployment. CI success proves automated checks only; it does not replace production configuration, staging smoke tests, security review, Android device verification, monitoring, backups, or rollback validation. The API container build uses `services/api/Dockerfile`.
 
 ## License
 
