@@ -19,7 +19,7 @@ Important limitation: do not describe access-token revocation as instantaneous u
 - Session expiry and family-share expiry use MongoDB TTL indexes where configured.
 - MongoDB connection diagnostics redact URI credentials before logging.
 - Shared rate limiting uses atomic MongoDB updates when the database is connected, with a bounded in-memory fallback for development/test/offline operation.
-- The assistant endpoint currently has its own in-process rate-limit implementation. It is not a distributed, multi-worker limiter and must be reviewed before scaling the API horizontally.
+- Assistant, auth, and family-share routes use the shared MongoDB-backed atomic fixed-window limiter when MongoDB is connected. A bounded in-memory fallback exists for development/test/offline operation; it is not distributed across workers.
 
 No Redis-backed token blocklist or Redis rate limiter is implemented by the current API code. Do not provision Redis or claim Redis guarantees based on old architecture drafts.
 
@@ -41,15 +41,15 @@ No Redis-backed token blocklist or Redis rate limiter is implemented by the curr
 ## 5. Rate limits and operational protection
 
 - Auth and other routes that call the shared rate limiter use MongoDB-backed atomic fixed-window counters when MongoDB is available.
-- The assistant currently uses a local in-process limiter; this is a known production hardening item.
-- Verify reverse-proxy client IP handling before trusting forwarded headers. Configure trusted proxies at the hosting layer; do not accept arbitrary client-supplied forwarding headers as authoritative.
+- Assistant chat and streaming share the MongoDB-backed limiter scope, with a per-path bucket. The `rate_limits.expires_at` TTL index removes expired counters; TTL cleanup is asynchronous and should not be treated as an exact timer.
+- The current limiter reads the first `X-Forwarded-For` value when present. This is safe only when the ingress proxy strips or overwrites client-supplied forwarding headers. Verify this behavior for the chosen host before public launch; otherwise clients may spoof IP buckets.
 - Monitor 401/403/429/5xx responses, provider throttling, MongoDB connectivity, and application exceptions.
 
 ## 6. Release gates — verify before public launch
 
 - [ ] Confirm cookie behavior and CSRF protections for every state-changing cookie-authenticated endpoint.
 - [ ] Verify refresh-token rotation, reuse detection, logout, password reset, and session revocation against tests.
-- [ ] Review the assistant in-process rate limiter and replace it with the shared limiter before multi-worker scaling.
+- [ ] Verify the shared limiter is active against MongoDB in staging and confirm the hosting proxy overwrites or securely appends forwarding headers before relying on client IP limits.
 - [ ] Verify CORS against the exact deployed HTTPS web origin.
 - [ ] Verify secrets are configured only in hosting secret managers and never exposed to the web bundle.
 - [ ] Review MongoDB Atlas least-privilege users, network allowlist, backups, restore procedure, and alerts.
