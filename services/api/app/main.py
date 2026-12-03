@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, status
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -40,6 +40,26 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Cookie-authenticated browser requests need an explicit same-origin allowlist
+# check for state-changing methods. Bearer-token clients (web/mobile) are not
+# dependent on ambient cookies and remain unaffected.
+@app.middleware("http")
+async def enforce_cookie_csrf_origin(request: Request, call_next):
+    if request.method.upper() not in {"GET", "HEAD", "OPTIONS", "TRACE"}:
+        has_auth_cookie = (
+            "railguard_access_token" in request.cookies
+            or "railguard_refresh_token" in request.cookies
+        )
+        if has_auth_cookie:
+            origin = (request.headers.get("origin") or "").strip()
+            allowed_origins = {item.strip().rstrip("/") for item in settings.ALLOWED_ORIGINS}
+            if not origin or origin.rstrip("/") not in allowed_origins:
+                return JSONResponse(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    content={"detail": "Untrusted origin for cookie-authenticated request."},
+                )
+    return await call_next(request)
 
 
 @app.get("/health", tags=["Root"], status_code=status.HTTP_200_OK)
