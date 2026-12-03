@@ -92,7 +92,7 @@ async def test_production_rate_limiter_fails_closed_when_database_is_unavailable
         )
 
     assert exc.value.status_code == 503
-    assert "rate limiting is unavailable" in exc.value.detail.lower()
+    assert "temporarily unavailable" in exc.value.detail.lower()
 
 
 @pytest.mark.asyncio
@@ -117,4 +117,4 @@ async def test_production_rate_limiter_fails_closed_when_mongodb_update_fails(mo
         )
 
     assert exc.value.status_code == 503
-    assert "rate limiting is unavailable" in exc.value.detail.lower()
+    assert "temporarily unavailable" in exc.value.detail.lower()
