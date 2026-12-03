@@ -3,7 +3,6 @@ import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.api.v1.endpoints.assistant import _assistant_rate_limits
 from app.core.config import settings
 from app.main import app
 
@@ -56,13 +55,6 @@ def _make_mock_async_client(handler):
             return _MockAsyncStreamContext(handler(method, url, **kwargs))
 
     return _MockAsyncClient
-
-
-@pytest.fixture(autouse=True)
-def _reset_local_test_state():
-    _assistant_rate_limits.clear()
-    yield
-    _assistant_rate_limits.clear()
 
 
 @pytest.mark.asyncio
