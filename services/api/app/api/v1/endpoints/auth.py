@@ -84,7 +84,11 @@ async def get_optional_current_user(
         return None
 
     user_id = payload.get("sub")
-    if not user_id:
+    session_id = payload.get("sid")
+    if not user_id or not session_id:
+        return None
+
+    if not await repo.is_session_active(session_id, user_id):
         return None
 
     user_dict = await repo.get_by_id(user_id)
@@ -177,20 +181,20 @@ async def register(
         verification_token=verification_token,
     )
 
-    # Issue access and refresh tokens
-    access_token = create_access_token(
-        user_id=user_dict["user_id"],
-        email=user_dict["email"],
-    )
+    # Create the backing session before issuing a session-bound access token.
     refresh_token = generate_secure_token("rfs")
-
     user_agent = request.headers.get("user-agent", "")
     client_ip = request.client.host if request.client else ""
-    await repo.create_session(
+    session = await repo.create_session(
         user_id=user_dict["user_id"],
         refresh_token=refresh_token,
         user_agent=user_agent,
         ip_address=client_ip,
+    )
+    access_token = create_access_token(
+        user_id=user_dict["user_id"],
+        email=user_dict["email"],
+        extra_claims={"sid": session["session_id"]},
     )
 
     _set_auth_cookies(response, access_token, refresh_token)
@@ -237,19 +241,19 @@ async def login(
             detail="Invalid email or password.",
         )
 
-    access_token = create_access_token(
-        user_id=user_dict["user_id"],
-        email=user_dict["email"],
-    )
     refresh_token = generate_secure_token("rfs")
-
     user_agent = request.headers.get("user-agent", "")
     client_ip = request.client.host if request.client else ""
-    await repo.create_session(
+    session = await repo.create_session(
         user_id=user_dict["user_id"],
         refresh_token=refresh_token,
         user_agent=user_agent,
         ip_address=client_ip,
+    )
+    access_token = create_access_token(
+        user_id=user_dict["user_id"],
+        email=user_dict["email"],
+        extra_claims={"sid": session["session_id"]},
     )
 
     _set_auth_cookies(response, access_token, refresh_token)
@@ -314,19 +318,19 @@ async def google_auth(
             detail="Passenger account is inactive or disabled.",
         )
 
-    access_token = create_access_token(
-        user_id=user_dict["user_id"],
-        email=user_dict["email"],
-    )
     refresh_token = generate_secure_token("rfs")
-
     user_agent = request.headers.get("user-agent", "")
     client_ip = request.client.host if request.client else ""
-    await repo.create_session(
+    session = await repo.create_session(
         user_id=user_dict["user_id"],
         refresh_token=refresh_token,
         user_agent=user_agent,
         ip_address=client_ip,
+    )
+    access_token = create_access_token(
+        user_id=user_dict["user_id"],
+        email=user_dict["email"],
+        extra_claims={"sid": session["session_id"]},
     )
 
     _set_auth_cookies(response, access_token, refresh_token)
@@ -377,10 +381,6 @@ async def refresh_token(
             detail="Account is inactive.",
         )
 
-    access_token = create_access_token(
-        user_id=user_dict["user_id"],
-        email=user_dict["email"],
-    )
     new_refresh_token = generate_secure_token("rfs")
     rotated = await repo.rotate_refresh_session(
         session_id=session["session_id"],
@@ -392,6 +392,11 @@ async def refresh_token(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token expired or already rotated.",
         )
+    access_token = create_access_token(
+        user_id=user_dict["user_id"],
+        email=user_dict["email"],
+        extra_claims={"sid": rotated["session_id"]},
+    )
 
     if response:
         _set_auth_cookies(response, access_token, new_refresh_token)
