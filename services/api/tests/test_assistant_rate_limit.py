@@ -76,3 +76,45 @@ async def test_assistant_rate_limit_buckets_are_isolated_by_endpoint_path():
         max_requests=20,
         window_seconds=60,
     )
+
+
+@pytest.mark.asyncio
+async def test_production_rate_limiter_fails_closed_when_database_is_unavailable(monkeypatch):
+    monkeypatch.setattr(rate_limiter.settings, "ENVIRONMENT", "production")
+    request = make_request()
+
+    with pytest.raises(HTTPException) as exc:
+        await enforce_rate_limit(
+            scope="assistant_chat",
+            request=request,
+            max_requests=20,
+            window_seconds=60,
+        )
+
+    assert exc.value.status_code == 503
+    assert "rate limiting is unavailable" in exc.value.detail.lower()
+
+
+@pytest.mark.asyncio
+async def test_production_rate_limiter_fails_closed_when_mongodb_update_fails(monkeypatch):
+    class BrokenCollection:
+        async def find_one_and_update(self, *args, **kwargs):
+            raise RuntimeError("simulated MongoDB write failure")
+
+    class FakeDatabase:
+        rate_limits = BrokenCollection()
+
+    monkeypatch.setattr(rate_limiter.settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(rate_limiter.db_manager, "is_connected", True)
+    monkeypatch.setattr(rate_limiter.db_manager, "db", FakeDatabase())
+
+    with pytest.raises(HTTPException) as exc:
+        await enforce_rate_limit(
+            scope="assistant_chat",
+            request=make_request(),
+            max_requests=20,
+            window_seconds=60,
+        )
+
+    assert exc.value.status_code == 503
+    assert "rate limiting is unavailable" in exc.value.detail.lower()
