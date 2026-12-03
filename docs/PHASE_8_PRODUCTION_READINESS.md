@@ -4,12 +4,14 @@ This checklist separates automated evidence from checks that require a real depl
 
 ## Automated gates
 
-- [ ] Backend unit tests pass in GitHub Actions.
-- [ ] Web tests pass in GitHub Actions.
-- [ ] Next.js production build succeeds in GitHub Actions.
-- [ ] Android unit tests pass in GitHub Actions.
-- [ ] Android debug APK assembles in GitHub Actions.
+- [x] Backend unit tests pass in GitHub Actions.
+- [x] Web tests pass in GitHub Actions.
+- [x] Next.js production build succeeds in GitHub Actions.
+- [x] Android unit tests pass in GitHub Actions.
+- [x] Android debug APK assembles in GitHub Actions.
 - [ ] Review all CI failures; do not skip or xfail tests to obtain a green run.
+
+Automated CI evidence: GitHub Actions run `47057715320` completed successfully for commit `f14fedf3bd188576971f832bf37b57a154b5b824` (backend, web production build, Android unit tests/debug APK).
 
 ## Backend deployment configuration
 
