@@ -322,13 +322,28 @@ async def test_google_oauth_rejects_unverified_email():
 
 @pytest.mark.asyncio
 async def test_refresh_endpoint_is_rate_limited_before_token_validation():
+    from uuid import uuid4
+
     transport = ASGITransport(app=app)
+    # Use a unique client identity so this assertion is isolated from other
+    # tests and from prior MongoDB-backed rate-limit buckets.
+    headers = {"X-Forwarded-For": f"198.51.100.{uuid4().int % 200 + 1}"}
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         responses = []
         for _ in range(10):
-            responses.append(await client.post("/api/v1/auth/refresh", json={}))
+            responses.append(
+                await client.post(
+                    "/api/v1/auth/refresh",
+                    json={"refresh_token": "invalid-refresh-token"},
+                    headers=headers,
+                )
+            )
         assert all(response.status_code == 401 for response in responses)
 
-        limited = await client.post("/api/v1/auth/refresh", json={})
+        limited = await client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": "invalid-refresh-token"},
+            headers=headers,
+        )
         assert limited.status_code == 429
         assert int(limited.headers["Retry-After"]) > 0
