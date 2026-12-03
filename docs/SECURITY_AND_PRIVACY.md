@@ -8,7 +8,7 @@ This document describes behavior present in the repository. It separates impleme
 - Access tokens are custom HMAC-SHA256 (HS256) JWTs with a 15-minute default lifetime.
 - Refresh tokens are generated as high-entropy URL-safe values. Session records are persisted by the user repository; verify refresh, rotation, reuse detection, and revocation behavior against the auth endpoints and tests before release.
 - Web auth cookies are HttpOnly, use SameSite=Lax, and set Secure when ENVIRONMENT=production.
-- Google sign-in token validation checks issuer, expiry, and audience when GOOGLE_CLIENT_ID is configured.
+- Google sign-in rejects unverified email claims and requires issuer, expiry, and an exact audience match against GOOGLE_CLIENT_ID. If the client ID is absent, Google sign-in fails closed.
 - Production startup rejects the development secret, non-HTTPS or wildcard CORS origins, localhost public URLs, sandbox/mock railway providers, and missing keys for explicitly selected live providers.
 
 Important limitation: do not describe access-token revocation as instantaneous unless every protected request checks a revocation/session record. A signed access JWT can remain valid until expiry unless the implementation adds such a check.
