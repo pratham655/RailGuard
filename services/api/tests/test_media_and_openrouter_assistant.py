@@ -4,7 +4,6 @@ import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.api.v1.endpoints.assistant import _assistant_rate_limits
 from app.core.config import settings
 from app.main import app
 from app.providers.images import _image_provider
@@ -61,11 +60,9 @@ def _make_mock_async_client(handler):
 
 
 @pytest.fixture(autouse=True)
-def _reset_caches_and_rate_limits():
-    _assistant_rate_limits.clear()
+def _reset_image_cache():
     _image_provider._cache.clear()
     yield
-    _assistant_rate_limits.clear()
     _image_provider._cache.clear()
 
 
