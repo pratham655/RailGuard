@@ -32,6 +32,18 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+def _require_trusted_cookie_origin(request: Request) -> None:
+    """Protect requests that authenticate via an ambient refresh cookie."""
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    allowed_origins = {
+        item.strip().rstrip("/") for item in settings.ALLOWED_ORIGINS
+    }
+    if not origin or origin not in allowed_origins:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Untrusted origin for cookie-authenticated request.",
+        )
+
 # ---------------------------------------------------------------------------
 # Multi-Worker-Safe Atomic Rate Limiter for Auth Endpoints
 # ---------------------------------------------------------------------------
@@ -341,7 +353,10 @@ async def refresh_token(
     repo: UserRepository = Depends(get_user_repository),
 ) -> AuthTokenResponse:
     await check_auth_rate_limit(request, max_requests=10, window_seconds=60)
-    token = payload.refresh_token if (payload and payload.refresh_token) else railguard_refresh_token
+    body_token = payload.refresh_token if (payload and payload.refresh_token) else None
+    if not body_token and railguard_refresh_token:
+        _require_trusted_cookie_origin(request)
+    token = body_token or railguard_refresh_token
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -395,12 +410,16 @@ async def refresh_token(
     summary="Revoke session and clear cookies",
 )
 async def logout(
+    request: Request,
     payload: Optional[RefreshTokenRequest] = None,
     railguard_refresh_token: Optional[str] = Cookie(None),
     response: Response = None,
     repo: UserRepository = Depends(get_user_repository),
 ):
-    token = payload.refresh_token if (payload and payload.refresh_token) else railguard_refresh_token
+    body_token = payload.refresh_token if (payload and payload.refresh_token) else None
+    if not body_token and railguard_refresh_token:
+        _require_trusted_cookie_origin(request)
+    token = body_token or railguard_refresh_token
     if token:
         await repo.revoke_session_by_token(token)
 
