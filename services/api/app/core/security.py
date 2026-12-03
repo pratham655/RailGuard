@@ -197,12 +197,16 @@ async def verify_google_id_token(id_token: str) -> Optional[Dict[str, Any]]:
             logger.warning("Google token expired at %d", exp)
             return None
 
-        # Audience check (if client ID is configured)
-        if settings.GOOGLE_CLIENT_ID:
-            aud = info.get("aud", "")
-            if aud != settings.GOOGLE_CLIENT_ID:
-                logger.warning("Google token audience mismatch: %s != %s", aud, settings.GOOGLE_CLIENT_ID)
-                return None
+        # Audience validation is mandatory: without an expected client ID, do not
+        # accept Google identity tokens because their intended application is unknown.
+        expected_audience = (settings.GOOGLE_CLIENT_ID or "").strip()
+        if not expected_audience:
+            logger.error("Google OAuth is disabled because GOOGLE_CLIENT_ID is not configured.")
+            return None
+        aud = info.get("aud", "")
+        if aud != expected_audience:
+            logger.warning("Google token audience mismatch.")
+            return None
 
         email = info.get("email")
         sub = info.get("sub")
