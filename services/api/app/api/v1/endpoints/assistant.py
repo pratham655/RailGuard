@@ -531,7 +531,13 @@ async def stream_chat_with_assistant(
     dest_provider: BaseDestinationProvider = Depends(get_destination_provider),
     chat_provider: BaseAIProvider = Depends(get_ai_chat_provider),
 ):
-    _enforce_rate_limit(request)
+    await enforce_rate_limit(
+        scope="assistant_chat",
+        request=request,
+        max_requests=20,
+        window_seconds=60,
+        detail="Assistant rate limit reached. Please wait a minute before sending more queries.",
+    )
 
     (
         train,
