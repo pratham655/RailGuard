@@ -334,11 +334,13 @@ async def google_auth(
     summary="Refresh access token using active session",
 )
 async def refresh_token(
+    request: Request,
     payload: Optional[RefreshTokenRequest] = None,
     railguard_refresh_token: Optional[str] = Cookie(None),
     response: Response = None,
     repo: UserRepository = Depends(get_user_repository),
 ) -> AuthTokenResponse:
+    await check_auth_rate_limit(request, max_requests=10, window_seconds=60)
     token = payload.refresh_token if (payload and payload.refresh_token) else railguard_refresh_token
     if not token:
         raise HTTPException(
@@ -414,8 +416,10 @@ async def logout(
 )
 async def verify_email(
     payload: VerifyEmailRequest,
+    request: Request,
     repo: UserRepository = Depends(get_user_repository),
 ):
+    await check_auth_rate_limit(request, max_requests=5, window_seconds=60)
     success = await repo.verify_email_with_token(payload.token)
     if not success:
         raise HTTPException(
