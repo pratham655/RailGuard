@@ -197,6 +197,9 @@ class DatabaseManager:
             await self.db.family_shares.create_index("expires_at", expireAfterSeconds=0)
             await self.db.emergency_incidents.create_index("incident_id", unique=True)
             await self.db.emergency_incidents.create_index([("user_id", 1), ("created_at_utc", -1)])
+
+            # Expire fixed-window rate-limit buckets after their retention period.
+            await self.db.rate_limits.create_index("expires_at", expireAfterSeconds=0)
             logger.info("MongoDB domain indexes verified")
         except Exception as exc:
             logger.warning("Could not verify all MongoDB indexes: %s", sanitize_error_text(exc))
