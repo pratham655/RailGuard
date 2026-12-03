@@ -68,3 +68,41 @@ async def test_cookie_authenticated_mutation_accepts_configured_origin():
         assert response.json()["status"] == "logged_out"
     finally:
         app.dependency_overrides.pop(get_user_repository, None)
+
+
+@pytest.mark.asyncio
+async def test_bearer_authenticated_mutation_is_not_blocked_by_cookie_csrf_guard():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/journeys",
+            json={
+                "train_number": "12951",
+                "boarding_station_code": "MMCT",
+                "destination_station_code": "NDLS",
+                "journey_date": "2026-12-02",
+            },
+            headers={
+                "Cookie": "railguard_access_token=stale-cookie-token",
+                "Authorization": "Bearer bearer-token-present",
+            },
+        )
+
+    # The request may fail authentication because the token is intentionally
+    # invalid, but it must not be rejected by the CSRF origin middleware.
+    assert response.status_code != 403
+    assert response.json().get("detail") != "Untrusted origin for cookie-authenticated request."
+
+
+@pytest.mark.asyncio
+async def test_public_login_is_not_blocked_by_stale_auth_cookie():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "nobody@example.in", "password": "not-a-real-password"},
+            headers={"Cookie": "railguard_access_token=stale-cookie-token"},
+        )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid email or password."
