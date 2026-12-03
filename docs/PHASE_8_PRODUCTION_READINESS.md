@@ -10,9 +10,9 @@ This checklist separates automated evidence from checks that require a real depl
 - [x] Android unit tests pass in GitHub Actions.
 - [x] Android debug APK assembles in GitHub Actions.
 - [x] Production rate limiter fails closed when MongoDB is unavailable or its atomic update fails.
-- [ ] Review all CI failures; do not skip or xfail tests to obtain a green run.
+- [x] Review the recent Android CI failure and fix Robolectric runtime artifact resolution without skipping or xfail-ing tests.
 
-Automated CI evidence: GitHub Actions run `47060091275` completed successfully for commit `cfdb22b3affbddbf9214b7c7535694fa61f9396d` (backend, web production build, Android unit tests/debug APK, and production rate-limiter failure tests).
+Automated CI evidence: GitHub Actions run `47069038740` completed successfully for commit `33ed2b4a682511027194c0812169521838dd8efc` (backend, web production build, Android unit tests/debug APK). This run includes the Robolectric Maven Central endpoint fix. Earlier rate-limiter regression tests passed in run `47060091275`.
 
 ## Backend deployment configuration
 
@@ -35,12 +35,16 @@ The API now validates the production secret, HTTPS CORS origins, public web URL,
 - The application cluster is an AWS M0 Free cluster in the Mumbai region, MongoDB 8.0.39.
 - The project currently has one database user assigned the broad built-in `atlasAdmin` role. This is broader than the application's runtime needs; create and validate a dedicated least-privilege application user scoped to the `railguard` database, rotate the application secret, verify connectivity, and only then remove/restrict the broad user.
 - The project network allowlist contains two individual IPv4 /32 entries. Confirm each is still required and remove obsolete entries only after confirming the active application/developer egress addresses.
+- The existing application user has the built-in `atlasAdmin` role on `admin`, which is excessive for runtime API access.
+- The backend's startup index initialization uses collection `create_index` operations. MongoDB's built-in `readWrite` role on the `railguard` database includes `createIndex` and `createCollection`, so it supports the current app's collection/index initialization without granting cluster-wide administration. Keep administrative backup/restore operations on a separate operator identity.
+- The shared rate limiter currently trusts the first `X-Forwarded-For` value without validating the immediate peer against a trusted-proxy list. Do not rely on this header for production IP-based rate limits until the Render proxy behavior and trusted proxy configuration are verified.
 - No currently open Atlas alerts were returned by the read-only inspection.
 - Atlas Free-cluster backups are an optional private-preview feature with a recurring charge (currently documented by MongoDB as $0.10/day, capped at $3/month per Free cluster); availability is not guaranteed for every cluster. Do not enable it without explicit budget approval.
 - No Atlas snapshot restore was performed. The existing ingestion rollback snapshot is not a full database backup and must not be treated as one.
 
 Required before production:
-- [ ] Replace the broad database user with a dedicated least-privilege application user and rotate the connection secret safely.
+- [ ] Create a separate database user with only `readWrite` on `railguard`; update the deployment secret, verify startup/index creation and CRUD/auth flows, then remove or downgrade the broad `atlasAdmin` user only after successful verification.
+- [ ] Validate trusted-proxy handling for `X-Forwarded-For`; prevent clients from spoofing rate-limit identity through untrusted forwarding headers.
 - [ ] Confirm the two network allowlist entries are current and necessary.
 - [ ] Choose an approved backup method and produce a restorable backup copy outside the live cluster.
 - [ ] Perform a restore rehearsal against an isolated cluster/database and document recovery time and data-loss window.
