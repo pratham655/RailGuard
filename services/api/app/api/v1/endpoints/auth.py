@@ -270,6 +270,11 @@ async def google_auth(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired Google identity token.",
         )
+    if google_data.get("email_verified") is not True:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google account email must be verified.",
+        )
 
     google_sub = google_data["google_sub"]
     email = google_data["email"]
