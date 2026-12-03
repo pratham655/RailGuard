@@ -47,11 +47,26 @@ app.add_middleware(
 @app.middleware("http")
 async def enforce_cookie_csrf_origin(request: Request, call_next):
     if request.method.upper() not in {"GET", "HEAD", "OPTIONS", "TRACE"}:
+        # A Bearer Authorization header is explicit caller-supplied auth, not
+        # ambient browser cookie auth, so it does not need this CSRF check.
+        authorization = (request.headers.get("authorization") or "").strip()
+        uses_bearer_auth = authorization.lower().startswith("bearer ")
+        # These endpoints do not authenticate the request using an existing
+        # auth cookie. In particular, browsers may still send stale cookies
+        # after registration/login, which must not block the public auth flow.
+        public_auth_paths = {
+            f"{settings.API_V1_PREFIX}/auth/register",
+            f"{settings.API_V1_PREFIX}/auth/login",
+            f"{settings.API_V1_PREFIX}/auth/google",
+            f"{settings.API_V1_PREFIX}/auth/forgot-password",
+            f"{settings.API_V1_PREFIX}/auth/reset-password",
+            f"{settings.API_V1_PREFIX}/auth/verify-email",
+        }
         has_auth_cookie = (
             "railguard_access_token" in request.cookies
             or "railguard_refresh_token" in request.cookies
         )
-        if has_auth_cookie:
+        if has_auth_cookie and not uses_bearer_auth and request.url.path not in public_auth_paths:
             origin = (request.headers.get("origin") or "").strip()
             allowed_origins = {item.strip().rstrip("/") for item in settings.ALLOWED_ORIGINS}
             if not origin or origin.rstrip("/") not in allowed_origins:
