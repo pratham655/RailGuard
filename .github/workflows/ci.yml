@@ -39,6 +39,9 @@ jobs:
       - name: Run backend unit tests
         run: pytest -q
         working-directory: services/api
+      - name: Build API container image
+        run: docker build --tag railguard-api:ci .
+        working-directory: services/api
 
   web:
     name: Web tests and production build
