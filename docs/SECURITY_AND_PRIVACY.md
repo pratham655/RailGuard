@@ -40,7 +40,7 @@ No Redis-backed token blocklist or Redis rate limiter is implemented by the curr
 
 ## 5. Rate limits and operational protection
 
-- Auth and other routes that call the shared rate limiter use MongoDB-backed atomic fixed-window counters when MongoDB is available.
+- Registration, login, Google sign-in, password recovery/reset, refresh-token rotation, and email verification use the shared rate limiter. Routes that call it use MongoDB-backed atomic fixed-window counters when MongoDB is available.
 - Assistant chat and streaming share the MongoDB-backed limiter scope, with a per-path bucket. The `rate_limits.expires_at` TTL index removes expired counters; TTL cleanup is asynchronous and should not be treated as an exact timer.
 - The current limiter reads the first `X-Forwarded-For` value when present. This is safe only when the ingress proxy strips or overwrites client-supplied forwarding headers. Verify this behavior for the chosen host before public launch; otherwise clients may spoof IP buckets.
 - Monitor 401/403/429/5xx responses, provider throttling, MongoDB connectivity, and application exceptions.
@@ -49,6 +49,7 @@ No Redis-backed token blocklist or Redis rate limiter is implemented by the curr
 
 - [ ] Confirm cookie behavior and CSRF protections for every state-changing cookie-authenticated endpoint.
 - [ ] Verify refresh-token rotation, reuse detection, logout, password reset, and session revocation against tests.
+- [ ] Decide whether immediate access-token revocation is required; current signed access tokens may remain valid until their 15-minute expiry after logout, password reset, or session revocation.
 - [ ] Verify the shared limiter is active against MongoDB in staging and confirm the hosting proxy overwrites or securely appends forwarding headers before relying on client IP limits.
 - [ ] Verify CORS against the exact deployed HTTPS web origin.
 - [ ] Verify secrets are configured only in hosting secret managers and never exposed to the web bundle.
