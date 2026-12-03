@@ -1,12 +1,12 @@
 import json
 import re
-import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
 from app.api.v1.endpoints.auth import get_optional_current_user
+from app.core.rate_limiter import enforce_rate_limit
 from app.providers.ai_chat import BaseAIProvider, get_ai_chat_provider
 from app.providers.base import BaseRailwayProvider
 from app.providers.destination import BaseDestinationProvider, get_destination_provider
@@ -17,8 +17,6 @@ from app.schemas.train import Train
 from app.schemas.user import UserResponse
 
 router = APIRouter()
-
-_assistant_rate_limits: Dict[str, List[float]] = {}
 
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good morning|good afternoon|good evening|hii+|hola|thanks|thank you)[!.,?\s]*$",
@@ -37,19 +35,6 @@ _SEARCH_STOPWORDS = {
     "me", "check", "for", "of", "on", "today", "now", "when", "does", "my",
     "which", "are", "how", "and", "to", "from", "in",
 }
-
-
-def _enforce_rate_limit(request: Request, max_requests: int = 20, window_seconds: int = 60) -> None:
-    ip = request.client.host if request.client else "unknown"
-    now = time.time()
-    timestamps = [t for t in _assistant_rate_limits.get(ip, []) if now - t < window_seconds]
-    if len(timestamps) >= max_requests:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Assistant rate limit reached. Please wait a minute before sending more queries.",
-        )
-    timestamps.append(now)
-    _assistant_rate_limits[ip] = timestamps
 
 
 def _is_pure_greeting(message: str) -> bool:
@@ -469,7 +454,13 @@ async def chat_with_assistant(
     dest_provider: BaseDestinationProvider = Depends(get_destination_provider),
     chat_provider: BaseAIProvider = Depends(get_ai_chat_provider),
 ) -> AssistantChatResponse:
-    _enforce_rate_limit(request)
+    await enforce_rate_limit(
+        scope="assistant_chat",
+        request=request,
+        max_requests=20,
+        window_seconds=60,
+        detail="Assistant rate limit reached. Please wait a minute before sending more queries.",
+    )
     now_utc = datetime.now(timezone.utc).isoformat()
 
     (
@@ -540,7 +531,13 @@ async def stream_chat_with_assistant(
     dest_provider: BaseDestinationProvider = Depends(get_destination_provider),
     chat_provider: BaseAIProvider = Depends(get_ai_chat_provider),
 ):
-    _enforce_rate_limit(request)
+    await enforce_rate_limit(
+        scope="assistant_chat",
+        request=request,
+        max_requests=20,
+        window_seconds=60,
+        detail="Assistant rate limit reached. Please wait a minute before sending more queries.",
+    )
 
     (
         train,
