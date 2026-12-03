@@ -44,6 +44,14 @@ async def enforce_rate_limit(
     bucket = int(now // window_seconds)
     bucket_key = f"{scope}:{client_ip}:{path}:{bucket}"
     retry_after = max(1, int(((bucket + 1) * window_seconds) - now))
+    is_production = settings.ENVIRONMENT.strip().lower() == "production"
+
+    if is_production and (not db_manager.is_connected or db_manager.db is None):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Request protection is temporarily unavailable. Please retry shortly.",
+            headers={"Retry-After": str(retry_after)},
+        )
 
     if db_manager.is_connected and db_manager.db is not None:
         expires_at = datetime.now(timezone.utc) + timedelta(seconds=window_seconds * 2)
@@ -70,9 +78,15 @@ async def enforce_rate_limit(
             raise
         except Exception as exc:
             safe_err = sanitize_error_text(exc)
-            logger.warning("MongoDB rate limiter fallback due to error: %s", safe_err)
+            logger.warning("MongoDB rate limiter operation failed: %s", safe_err)
+            if is_production:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Request protection is temporarily unavailable. Please retry shortly.",
+                    headers={"Retry-After": str(retry_after)},
+                ) from exc
 
-    # Bounded in-memory fallback (dev/test offline mode)
+    # Bounded in-memory fallback (development/test offline mode only).
     count, exp_ts = _local_buckets.get(bucket_key, (0, now + window_seconds))
     if now > exp_ts:
         count = 0
