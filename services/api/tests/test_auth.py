@@ -294,3 +294,27 @@ async def test_protected_routes_require_authentication():
         # Listing personal journeys without credentials should also raise 401
         list_res = await client.get("/api/v1/journeys")
         assert list_res.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_google_oauth_rejects_unverified_email():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        unverified_google_info = {
+            "google_sub": "google_uid_unverified_123",
+            "email": "unverified.user@gmail.com",
+            "display_name": "Unverified User",
+            "email_verified": False,
+        }
+
+        with patch(
+            "app.api.v1.endpoints.auth.verify_google_id_token",
+            return_value=unverified_google_info,
+        ):
+            response = await client.post(
+                "/api/v1/auth/google",
+                json={"id_token": "mock_unverified_token"},
+            )
+
+        assert response.status_code == 401
+        assert response.json()["detail"] == "Google account email must be verified."
