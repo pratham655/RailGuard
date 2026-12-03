@@ -5,13 +5,14 @@ This document describes behavior present in the repository. It separates impleme
 ## 1. Authentication and credentials
 
 - Local passwords are hashed with Python hashlib.scrypt using n=2^14, r=8, p=1 and a random 16-byte salt.
-- Access tokens are custom HMAC-SHA256 (HS256) JWTs with a 15-minute default lifetime.
-- Refresh tokens are generated as high-entropy URL-safe values. Session records are persisted by the user repository; verify refresh, rotation, reuse detection, and revocation behavior against the auth endpoints and tests before release.
+- Access tokens are custom HMAC-SHA256 (HS256) JWTs with a 15-minute default lifetime and a required `sid` claim that binds each token to its issuing session.
+- Every protected request validates that the referenced session exists, belongs to the subject user, is not revoked, and has not expired. Missing session claims and inactive sessions are rejected. In production, inability to reach the required MongoDB session record fails closed; this adds a database lookup to authenticated requests.
+- Refresh tokens are generated as high-entropy URL-safe values. Refresh rotation atomically replaces the stored token hash, so a replayed prior refresh token is rejected. Logout revokes the session associated with the supplied refresh token; password reset revokes all of the user's sessions.
 - Web auth cookies are HttpOnly, use SameSite=Lax, and set Secure when ENVIRONMENT=production. State-changing requests authenticated by RailGuard cookies must include an Origin matching ALLOWED_ORIGINS; missing and untrusted origins are rejected. Explicit Bearer-authenticated requests bypass this cookie CSRF check. Public registration, login, Google sign-in, password recovery/reset, and email-verification endpoints do not use an existing auth cookie to authorize the request and are excluded. Refresh, logout, and protected cookie-authenticated mutations remain guarded.
 - Google sign-in rejects unverified email claims and requires issuer, expiry, and an exact audience match against GOOGLE_CLIENT_ID. If the client ID is absent, Google sign-in fails closed.
 - Production startup rejects the development secret, non-HTTPS or wildcard CORS origins, localhost public URLs, sandbox/mock railway providers, and missing keys for explicitly selected live providers.
 
-Important limitation: do not describe access-token revocation as instantaneous unless every protected request checks a revocation/session record. A signed access JWT can remain valid until expiry unless the implementation adds such a check.
+Operational note: immediate access-token revocation depends on the active-session lookup remaining available. Production database unavailability must remain fail-closed; do not add a permissive in-memory fallback for authentication.
 
 ## 2. Database and persistence
 
@@ -48,8 +49,8 @@ No Redis-backed token blocklist or Redis rate limiter is implemented by the curr
 ## 6. Release gates — verify before public launch
 
 - [ ] Verify the cookie CSRF Origin guard in staging behind the deployed reverse proxy, including legitimate web requests and rejected cross-origin requests.
-- [ ] Verify refresh-token rotation, reuse detection, logout, password reset, and session revocation against tests.
-- [ ] Decide whether immediate access-token revocation is required; current signed access tokens may remain valid until their 15-minute expiry after logout, password reset, or session revocation.
+- [x] Automated regression coverage verifies that logout invalidates the existing access token and that access tokens without a valid session claim are rejected. Refresh rotation rejects replay of the prior token; password reset revokes all existing sessions.
+- [ ] Verify refresh-token replay, logout, password-reset revocation, and cross-worker session invalidation against the deployed staging environment.
 - [ ] Verify the shared limiter is active against MongoDB in staging and confirm the hosting proxy overwrites or securely appends forwarding headers before relying on client IP limits.
 - [ ] Verify CORS against the exact deployed HTTPS web origin.
 - [ ] Verify secrets are configured only in hosting secret managers and never exposed to the web bundle.
