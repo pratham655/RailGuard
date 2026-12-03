@@ -347,3 +347,57 @@ async def test_refresh_endpoint_is_rate_limited_before_token_validation():
         )
         assert limited.status_code == 429
         assert int(limited.headers["Retry-After"]) > 0
+
+
+@pytest.mark.asyncio
+async def test_logout_immediately_revokes_access_token():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        registration = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "session-revoke@example.in",
+                "password": "SecurePassword123!",
+                "display_name": "Session Revocation",
+            },
+        )
+        assert registration.status_code == 201
+        tokens = registration.json()
+        headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+        before_logout = await client.get("/api/v1/auth/me", headers=headers)
+        assert before_logout.status_code == 200
+
+        logout = await client.post(
+            "/api/v1/auth/logout",
+            json={"refresh_token": tokens["refresh_token"]},
+        )
+        assert logout.status_code == 200
+
+        after_logout = await client.get("/api/v1/auth/me", headers=headers)
+        assert after_logout.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_access_token_without_session_claim_is_rejected():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        registration = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "legacy-token@example.in",
+                "password": "SecurePassword123!",
+                "display_name": "Legacy Token",
+            },
+        )
+        assert registration.status_code == 201
+        user_id = registration.json()["user"]["user_id"]
+        legacy_token = create_access_token(
+            user_id=user_id,
+            email="legacy-token@example.in",
+        )
+        response = await client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {legacy_token}"},
+        )
+        assert response.status_code == 401
