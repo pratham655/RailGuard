@@ -61,6 +61,11 @@ async def enforce_cookie_csrf_origin(request: Request, call_next):
             f"{settings.API_V1_PREFIX}/auth/forgot-password",
             f"{settings.API_V1_PREFIX}/auth/reset-password",
             f"{settings.API_V1_PREFIX}/auth/verify-email",
+            # These two endpoints support explicit refresh tokens in the JSON
+            # body for mobile/API clients. Cookie fallback is checked inside
+            # the endpoint only when the cookie is actually selected.
+            f"{settings.API_V1_PREFIX}/auth/refresh",
+            f"{settings.API_V1_PREFIX}/auth/logout",
         }
         has_auth_cookie = (
             "railguard_access_token" in request.cookies
