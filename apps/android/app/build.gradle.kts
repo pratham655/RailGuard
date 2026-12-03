@@ -40,6 +40,15 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Robolectric fetches android-all-instrumented at test runtime using
+            // HttpURLConnection, outside Gradle's repository/proxy configuration.
+            // Use Maven Central's canonical endpoint to avoid repo1 mirror failures in CI.
+            it.systemProperty(
+                "robolectric.dependency.repo.url",
+                "https://repo.maven.apache.org/maven2"
+            )
+        }
     }
 }
 
