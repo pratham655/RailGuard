@@ -101,7 +101,10 @@ async def test_public_login_is_not_blocked_by_stale_auth_cookie():
         response = await client.post(
             "/api/v1/auth/login",
             json={"email": "nobody@example.in", "password": "not-a-real-password"},
-            headers={"Cookie": "railguard_access_token=stale-cookie-token"},
+            headers={
+                "Cookie": "railguard_access_token=stale-cookie-token",
+                "X-Forwarded-For": "198.51.100.77",
+            },
         )
 
     assert response.status_code == 401
