@@ -14,15 +14,16 @@ _live_rapidapi_instance = LiveRapidAPIRailwayProvider()
 _railcore_instance = RailCoreRailwayProvider(database_fallback=_db_provider_instance)
 
 
-def get_railway_provider() -> BaseRailwayProvider:
-    """Return configured railway provider adapter instance with strict production safety boundaries.
+def _railcore_is_configured() -> bool:
+    return bool(settings.RAILCORE_KEY and len(settings.RAILCORE_KEY.strip()) > 5)
 
-    In production:
-    - Sandbox provider is strictly forbidden.
-    - If mock provider flag is True, an immediate RuntimeError is raised.
-    - If RAILWAY_DATA_PROVIDER is 'railcore', validates RAILCORE_KEY and returns RailCoreRailwayProvider.
-    - If live API credentials are configured, returns LiveRapidAPIRailwayProvider.
-    - Otherwise returns DatabaseRailwayProvider (verified schedule).
+
+def get_railway_provider() -> BaseRailwayProvider:
+    """Return the configured railway provider with strict production safety boundaries.
+
+    RailCore is the live telemetry adapter and delegates catalogue/schedule operations
+    to DatabaseRailwayProvider. Therefore a database-backed timetable can coexist with
+    live RailCore tracking when RAILWAY_LIVE_ENABLED is true and a RailCore key exists.
     """
     env = (settings.ENVIRONMENT or "development").lower()
     provider_type = (settings.RAILWAY_DATA_PROVIDER or "sandbox").lower()
@@ -40,28 +41,39 @@ def get_railway_provider() -> BaseRailwayProvider:
             )
 
         if provider_type == "railcore":
-            if not settings.RAILCORE_KEY:
+            if not _railcore_is_configured():
                 raise RuntimeError(
                     "CRITICAL CONFIGURATION ERROR: RAILCORE_KEY missing while RAILWAY_DATA_PROVIDER is 'railcore'"
                 )
             logger.info("Production Railway Provider: RailCore Live Provider active.")
             return _railcore_instance
 
+        if provider_type == "live_rapidapi" and settings.PRIMARY_RAILWAY_API_KEY:
+            logger.info("Production Railway Provider: Live RapidAPI IRCTC Provider active.")
+            return _live_rapidapi_instance
+
+        # The database provider is the schedule catalogue, not a live telemetry
+        # source. Prefer RailCore when live tracking is enabled and credentials exist.
+        if settings.RAILWAY_LIVE_ENABLED and _railcore_is_configured():
+            logger.info("Production Railway Provider: RailCore live telemetry active with database schedule fallback.")
+            return _railcore_instance
+
         if settings.PRIMARY_RAILWAY_API_KEY:
             logger.info("Production Railway Provider: Live RapidAPI IRCTC Provider active.")
             return _live_rapidapi_instance
-        else:
-            logger.info("Production Railway Provider: Database Verified Schedule Provider active.")
-            return _db_provider_instance
+
+        logger.info("Production Railway Provider: Database Verified Schedule Provider active; live telemetry disabled.")
+        return _db_provider_instance
 
     # Development or Testing environment
     if provider_type == "railcore":
         return _railcore_instance
-    elif provider_type == "live_rapidapi" and settings.PRIMARY_RAILWAY_API_KEY:
+    if provider_type == "live_rapidapi" and settings.PRIMARY_RAILWAY_API_KEY:
         return _live_rapidapi_instance
-    elif provider_type == "database":
+    if provider_type == "database":
+        if settings.RAILWAY_LIVE_ENABLED and _railcore_is_configured():
+            return _railcore_instance
         return _db_provider_instance
-    elif settings.USE_MOCK_RAILWAY_PROVIDER:
+    if settings.USE_MOCK_RAILWAY_PROVIDER:
         return _sandbox_instance
-    else:
-        return _db_provider_instance
+    return _db_provider_instance
