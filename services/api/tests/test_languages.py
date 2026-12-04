@@ -62,3 +62,24 @@ async def test_invalid_language_code():
             json={"language_code": "xyz"},
         )
         assert patch_res.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_production_language_preferences_require_authenticated_passenger(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        get_response = await client.get(
+            "/api/v1/languages/preferences/me",
+            headers={"X-Passenger-Id": "attacker-selected-user"},
+        )
+        update_response = await client.patch(
+            "/api/v1/languages/preferences/me",
+            json={"language_code": "hi"},
+            headers={"X-Passenger-Id": "attacker-selected-user"},
+        )
+
+    assert get_response.status_code == 401
+    assert update_response.status_code == 401

@@ -58,9 +58,28 @@ async def test_report_emergency_incident():
         assert "incident_id" in data
         assert data["user_id"] == "passenger_test_emergency"
         assert data["category"] == "WOMEN_SAFETY"
-        assert len(data["trusted_contacts_notified"]) >= 1
+        assert data["status"] == "LOGGED"
+        assert data["trusted_contacts_notified"] == []
+        assert data["trusted_contacts_notification_status"] == "NOT_CONFIGURED"
 
         # Verify passenger can list incidents
         list_res = await client.get("/api/v1/emergency/incidents", headers=headers)
         assert list_res.status_code == 200
         assert len(list_res.json()) >= 1
+
+
+@pytest.mark.asyncio
+async def test_production_incident_endpoints_require_authenticated_passenger(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        list_response = await client.get("/api/v1/emergency/incidents")
+        create_response = await client.post(
+            "/api/v1/emergency/incidents",
+            json={"category": "OTHER_GRIEVANCE", "description": "Unauthenticated production incident"},
+        )
+
+    assert list_response.status_code == 401
+    assert create_response.status_code == 401
