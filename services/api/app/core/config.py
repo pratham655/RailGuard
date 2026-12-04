@@ -22,6 +22,9 @@ class Settings(BaseSettings):
         "http://localhost:3000",
         "http://127.0.0.1:3000",
     ]
+    # Explicit ingress proxy networks allowed to supply X-Forwarded-For.
+    # Empty by default: forwarded headers are ignored unless deployment config opts in.
+    TRUSTED_PROXY_CIDRS: List[str] = []
 
     # Database & Cache
     MONGODB_URI: str = "mongodb://localhost:27017"
