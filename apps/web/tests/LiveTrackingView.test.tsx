@@ -168,6 +168,62 @@ describe("LiveTrackingView Component", () => {
     });
   });
 
+
+  it("does not present the archival timetable as the active schedule when live station progression is available", async () => {
+    vi.spyOn(api, "getLiveTrainStatusDetailed").mockResolvedValueOnce({
+      status: MOCK_LIVE_12951,
+      error: null,
+    });
+    vi.spyOn(api, "getTrainRoute").mockResolvedValueOnce({
+      train_number: "12951",
+      train_name: "New Delhi Tejas Rajdhani Express",
+      origin_station_code: "MMCT",
+      destination_station_code: "NDLS",
+      total_halts: 2,
+      is_historical_archival: true,
+      dataset_version: "option-a-baseline-2026-12-v1",
+      data_freshness: "HISTORICAL",
+      halts: [
+        {
+          station_code: "MMCT",
+          station_name: "Mumbai Central",
+          scheduled_departure: "17:00",
+          halt_minutes: 0,
+          distance_from_origin_km: 0,
+          day_count: 1,
+        },
+        {
+          station_code: "NDLS",
+          station_name: "New Delhi",
+          scheduled_arrival: "08:32",
+          halt_minutes: 0,
+          distance_from_origin_km: 1384,
+          day_count: 2,
+        },
+      ],
+      provenance: {
+        provider_id: "ogd_india_timetable_2017_archival",
+        retrieval_timestamp_utc: "2026-12-02T06:00:00Z",
+        freshness: "HISTORICAL",
+        is_stale: true,
+        quality_score: 0.72,
+        environment: "production",
+      },
+    } as any);
+
+    render(<LiveTrackingView trainNumber="12951" />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Live Halt Progression \(2 stops\)/i)).toBeDefined();
+      expect(screen.getByText(/Mumbai Central/i)).toBeDefined();
+    });
+
+    expect(screen.queryByText(/Schedule: 2017 Archival/i)).toBeNull();
+    expect(screen.queryByText(/Historical 2017 Archival Route Disclaimer/i)).toBeNull();
+    expect(screen.queryByText(/Static Schedule Reference \(2017 Archival Baseline\)/i)).toBeNull();
+    expect(screen.getByText(/Live station progression is sourced from current railway telemetry/i)).toBeDefined();
+  });
+
   it("handles live-to-unavailable and live-to-stale-cache transitions and suppresses map when coordinates missing", async () => {
     const staleMissingCoords: api.LiveTrainStatus = {
       ...MOCK_LIVE_12951,

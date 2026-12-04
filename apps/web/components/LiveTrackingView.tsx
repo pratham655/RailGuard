@@ -256,9 +256,16 @@ export function LiveTrackingView({
       routeFreshnessRaw === "HISTORICAL" ||
       unavailableError?.route_provenance?.is_historical_archival
   );
-  const scheduleFreshness: ProvenanceFreshness | null = isHistoricalRoute
+  // When RailCore supplies its own station sequence, that live sequence is rendered
+  // instead of the database route. Do not badge the unused archival fallback as the
+  // active schedule in that case.
+  const hasLiveStationProgression = Boolean(liveData?.live_halts?.length);
+  const isHistoricalScheduleDisplayed = isHistoricalRoute && !hasLiveStationProgression;
+  const scheduleFreshness: ProvenanceFreshness | null = isHistoricalScheduleDisplayed
     ? "HISTORICAL"
-    : routeData || unavailableError?.route_provenance
+    : routeData && !isHistoricalRoute
+    ? "VERIFIED_SCHEDULE"
+    : unavailableError?.route_provenance && !isHistoricalRoute
     ? "VERIFIED_SCHEDULE"
     : null;
 
@@ -375,7 +382,7 @@ export function LiveTrackingView({
               {scheduleFreshness && (
                 <ProvenanceBadge
                   freshness={scheduleFreshness}
-                  sourceLabel={isHistoricalRoute ? "Schedule: 2017 Archival" : "Schedule: Verified"}
+                  sourceLabel={isHistoricalScheduleDisplayed ? "Schedule: 2017 Archival" : "Schedule: Verified"}
                 />
               )}
             </div>
@@ -615,7 +622,7 @@ export function LiveTrackingView({
         )}
       </div>
 
-      {isHistoricalRoute && (
+      {isHistoricalScheduleDisplayed && (
         <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
@@ -625,6 +632,15 @@ export function LiveTrackingView({
             </span>
           </div>
           <ProvenanceBadge freshness="HISTORICAL" sourceLabel="Historical 2017 Archival" />
+        </div>
+      )}
+
+      {isHistoricalRoute && hasLiveStationProgression && (
+        <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-xs flex items-center gap-2">
+          <Radio className="w-4 h-4 shrink-0 text-sky-600" />
+          <span>
+            Live station progression is sourced from current railway telemetry; the historical timetable fallback is not used for this view.
+          </span>
         </div>
       )}
 
