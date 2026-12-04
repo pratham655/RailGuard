@@ -9,8 +9,10 @@ This document describes behavior present in the repository. It separates impleme
 - Every protected request validates that the referenced session exists, belongs to the subject user, is not revoked, and has not expired. Missing session claims and inactive sessions are rejected. In production, inability to reach the required MongoDB session record fails closed; this adds a database lookup to authenticated requests.
 - Refresh tokens are generated as high-entropy URL-safe values. Refresh rotation atomically replaces the stored token hash, so a replayed prior refresh token is rejected. Logout revokes the session associated with the supplied refresh token; password reset revokes all of the user's sessions.
 - Web auth cookies are HttpOnly, use SameSite=Lax, and set Secure when ENVIRONMENT=production. State-changing requests authenticated by RailGuard cookies must include an Origin matching ALLOWED_ORIGINS; missing and untrusted origins are rejected. Explicit Bearer-authenticated requests bypass this cookie CSRF check. Public registration, login, Google sign-in, password recovery/reset, and email-verification endpoints do not use an existing auth cookie to authorize the request and are excluded. Refresh, logout, and protected cookie-authenticated mutations remain guarded.
-- Google sign-in rejects unverified email claims and requires issuer, expiry, and an exact audience match against GOOGLE_CLIENT_ID. If the client ID is absent, Google sign-in fails closed. 
+- Google sign-in rejects unverified email claims and requires issuer, expiry, and an exact audience match against GOOGLE_CLIENT_ID. If the client ID is absent, Google sign-in fails closed.
 - Production startup rejects the development secret, non-HTTPS or wildcard CORS origins, localhost public URLs, sandbox/mock railway providers, and missing keys for explicitly selected live providers.
+- In production, emergency incident history and creation require an authenticated passenger account. Caller-supplied `X-Passenger-Id` values and the shared development fallback identity are not accepted as production identities.
+- In production, language preference reads and updates are bound to the authenticated account; updates persist to the MongoDB-backed user profile. Header-based passenger identity remains limited to development/test behavior.
 
 Operational note: immediate access-token revocation depends on the active-session lookup remaining available. Production database unavailability must remain fail-closed; do not add a permissive in-memory fallback for authentication.
 
@@ -31,6 +33,8 @@ No Redis-backed token blocklist or Redis rate limiter is implemented by the curr
 - Production family-share persistence requires MongoDB; database read/write failures are surfaced rather than silently falling back to memory.
 - Public family views use a restricted response model. Verify that account identifiers and unrelated passenger data are never exposed.
 - Sharing must remain passenger-initiated, revocable, and time-limited. Verify revocation and expiry behavior in staging before release.
+- Emergency incident records are scoped to the authenticated passenger in production. The API does not silently fall back to a shared `passenger_default` identity.
+- The emergency response does not claim trusted contacts were notified unless a real delivery provider is configured and confirms delivery. With no provider configured, the incident is logged and the response reports `NOT_CONFIGURED`; this is not an emergency dispatch or notification service.
 
 ## 4. Railway data integrity
 

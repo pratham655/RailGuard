@@ -11,8 +11,11 @@ This checklist separates automated evidence from checks that require a real depl
 - [x] Android debug APK assembles in GitHub Actions.
 - [x] Production rate limiter fails closed when MongoDB is unavailable or its atomic update fails.
 - [x] Review the recent Android CI failure and fix Robolectric runtime artifact resolution without skipping or xfail-ing tests.
+- [x] Production emergency incident and language-preference endpoints reject unauthenticated passenger identity; authenticated language preferences persist through MongoDB. Emergency responses do not claim that trusted-contact notifications were sent when no delivery provider is configured.
 
-Automated CI evidence: GitHub Actions run `47069038740` completed successfully for commit `33ed2b4a682511027194c0812169521838dd8efc` (backend, web production build, Android unit tests/debug APK). This run includes the Robolectric Maven Central endpoint fix. Earlier rate-limiter regression tests passed in run `47060091275`.
+Automated CI evidence:
+- GitHub Actions run `47265065151` completed successfully for merge commit `7f88e40bd27f45b7b014b243864e83c2f1178b27`. Backend tests, web tests and production build, and Android unit tests/debug build all passed. This run includes PR #13's passenger identity and emergency notification-state changes.
+- Earlier run `47069038740` completed successfully for commit `33ed2b4a682511027194c0812169521838dd8efc`, including the Robolectric Maven Central endpoint fix. Earlier rate-limiter regression tests passed in run `47060091275`.
 
 ## Backend deployment configuration
 
@@ -37,14 +40,14 @@ The API now validates the production secret, HTTPS CORS origins, public web URL,
 - The project network allowlist contains two individual IPv4 /32 entries. Confirm each is still required and remove obsolete entries only after confirming the active application/developer egress addresses.
 - The existing application user has the built-in `atlasAdmin` role on `admin`, which is excessive for runtime API access.
 - The backend's startup index initialization uses collection `create_index` operations. MongoDB's built-in `readWrite` role on the `railguard` database includes `createIndex` and `createCollection`, so it supports the current app's collection/index initialization without granting cluster-wide administration. Keep administrative backup/restore operations on a separate operator identity.
-- The application now validates the immediate peer against `TRUSTED_PROXY_CIDRS` before accepting forwarded client IPs (see the trusted-proxy hardening merged in PR #10). The remaining deployment gate is operational: verify the hosting ingress source CIDRs and its forwarding-header behavior before configuring this variable. If that cannot be verified, leave `TRUSTED_PROXY_CIDRS=[]` so rate limits use the immediate peer address.
+- The application validates the immediate peer against `TRUSTED_PROXY_CIDRS` before accepting forwarded client IPs (see the trusted-proxy hardening merged in PR #10). The remaining deployment gate is operational: verify the hosting ingress source CIDRs and its forwarding-header behavior before configuring this variable. If that cannot be verified, leave `TRUSTED_PROXY_CIDRS=[]` so rate limits use the immediate peer address.
 - No currently open Atlas alerts were returned by the read-only inspection.
 - Atlas Free-cluster backups are an optional private-preview feature with a recurring charge (currently documented by MongoDB as $0.10/day, capped at $3/month per Free cluster); availability is not guaranteed for every cluster. Do not enable it without explicit budget approval.
 - No Atlas snapshot restore was performed. The existing ingestion rollback snapshot is not a full database backup and must not be treated as one.
 
 Required before production:
 - [ ] Create a separate database user with only `readWrite` on `railguard`; update the deployment secret, verify startup/index creation and CRUD/auth flows, then remove or downgrade the broad `atlasAdmin` user only after successful verification.
-- [ ] Validate trusted-proxy handling for `X-Forwarded-For`; prevent clients from spoofing rate-limit identity through untrusted forwarding headers.
+- [ ] Validate trusted-proxy handling at the deployed ingress: confirm the hosting proxy's source CIDRs and that it strips or securely appends `X-Forwarded-For`. Application-side parsing and regression tests are implemented; staging/production ingress verification remains pending.
 - [ ] Confirm the two network allowlist entries are current and necessary.
 - [ ] Choose an approved backup method and produce a restorable backup copy outside the live cluster.
 - [ ] Perform a restore rehearsal against an isolated cluster/database and document recovery time and data-loss window.
