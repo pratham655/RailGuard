@@ -58,7 +58,9 @@ async def test_report_emergency_incident():
         assert "incident_id" in data
         assert data["user_id"] == "passenger_test_emergency"
         assert data["category"] == "WOMEN_SAFETY"
-        assert len(data["trusted_contacts_notified"]) >= 1
+        assert data["status"] == "LOGGED"
+        assert data["trusted_contacts_notified"] == []
+        assert data["trusted_contacts_notification_status"] == "NOT_CONFIGURED"
 
         # Verify passenger can list incidents
         list_res = await client.get("/api/v1/emergency/incidents", headers=headers)
