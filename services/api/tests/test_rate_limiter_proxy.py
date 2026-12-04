@@ -109,7 +109,6 @@ async def test_offline_fallback_uses_bounded_lru_bucket_store(monkeypatch):
     monkeypatch.setattr(settings, "ENVIRONMENT", "development")
     monkeypatch.setattr(rate_limiter.db_manager, "is_connected", False)
     monkeypatch.setattr(rate_limiter.db_manager, "db", None)
-    monkeypatch.setattr(rate_limiter, "_local_buckets", {})
 
     request = make_request(peer="198.51.100.24")
     request.scope["path"] = "/api/v1/test"
@@ -121,4 +120,6 @@ async def test_offline_fallback_uses_bounded_lru_bucket_store(monkeypatch):
         window_seconds=60,
     )
 
+    from collections import OrderedDict
+    assert isinstance(rate_limiter._local_buckets, OrderedDict)
     assert len(rate_limiter._local_buckets) == 1
