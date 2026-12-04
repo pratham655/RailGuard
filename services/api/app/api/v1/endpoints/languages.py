@@ -10,20 +10,20 @@ from app.schemas.user import UserResponse
 
 router = APIRouter()
 
-# 12 Initial Indian Language Priorities + Extensible architecture
+# Text localization is available; voice interaction is not currently shipped.
 SUPPORTED_LANGUAGES: List[LanguageInfo] = [
-    LanguageInfo(code="en", name="English", native_name="English", direction="ltr", is_scheduled_indian_language=False, voice_support_available=True),
-    LanguageInfo(code="hi", name="Hindi", native_name="हिन्दी", direction="ltr", is_scheduled_indian_language=True, voice_support_available=True),
-    LanguageInfo(code="kn", name="Kannada", native_name="ಕನ್ನಡ", direction="ltr", is_scheduled_indian_language=True, voice_support_available=True),
-    LanguageInfo(code="ta", name="Tamil", native_name="தமிழ்", direction="ltr", is_scheduled_indian_language=True, voice_support_available=True),
-    LanguageInfo(code="te", name="Telugu", native_name="తెలుగు", direction="ltr", is_scheduled_indian_language=True, voice_support_available=True),
-    LanguageInfo(code="ml", name="Malayalam", native_name="മലയാളം", direction="ltr", is_scheduled_indian_language=True, voice_support_available=True),
-    LanguageInfo(code="mr", name="Marathi", native_name="मराठी", direction="ltr", is_scheduled_indian_language=True, voice_support_available=True),
-    LanguageInfo(code="bn", name="Bengali", native_name="বাংলা", direction="ltr", is_scheduled_indian_language=True, voice_support_available=True),
-    LanguageInfo(code="gu", name="Gujarati", native_name="ગુજરાતી", direction="ltr", is_scheduled_indian_language=True, voice_support_available=True),
-    LanguageInfo(code="pa", name="Punjabi", native_name="ਪੰਜਾਬੀ", direction="ltr", is_scheduled_indian_language=True, voice_support_available=True),
-    LanguageInfo(code="or", name="Odia", native_name="ଓଡ଼ିଆ", direction="ltr", is_scheduled_indian_language=True, voice_support_available=True),
-    LanguageInfo(code="ur", name="Urdu", native_name="اردو", direction="rtl", is_scheduled_indian_language=True, voice_support_available=True),
+    LanguageInfo(code="en", name="English", native_name="English", direction="ltr", is_scheduled_indian_language=False, voice_support_available=False),
+    LanguageInfo(code="hi", name="Hindi", native_name="हिन्दी", direction="ltr", is_scheduled_indian_language=True, voice_support_available=False),
+    LanguageInfo(code="kn", name="Kannada", native_name="ಕನ್ನಡ", direction="ltr", is_scheduled_indian_language=True, voice_support_available=False),
+    LanguageInfo(code="ta", name="Tamil", native_name="தமிழ்", direction="ltr", is_scheduled_indian_language=True, voice_support_available=False),
+    LanguageInfo(code="te", name="Telugu", native_name="తెలుగు", direction="ltr", is_scheduled_indian_language=True, voice_support_available=False),
+    LanguageInfo(code="ml", name="Malayalam", native_name="മലയാളം", direction="ltr", is_scheduled_indian_language=True, voice_support_available=False),
+    LanguageInfo(code="mr", name="Marathi", native_name="मराठी", direction="ltr", is_scheduled_indian_language=True, voice_support_available=False),
+    LanguageInfo(code="bn", name="Bengali", native_name="বাংলা", direction="ltr", is_scheduled_indian_language=True, voice_support_available=False),
+    LanguageInfo(code="gu", name="Gujarati", native_name="ગુજરાતી", direction="ltr", is_scheduled_indian_language=True, voice_support_available=False),
+    LanguageInfo(code="pa", name="Punjabi", native_name="ਪੰਜਾਬੀ", direction="ltr", is_scheduled_indian_language=True, voice_support_available=False),
+    LanguageInfo(code="or", name="Odia", native_name="ଓଡ଼ିଆ", direction="ltr", is_scheduled_indian_language=True, voice_support_available=False),
+    LanguageInfo(code="ur", name="Urdu", native_name="اردو", direction="rtl", is_scheduled_indian_language=True, voice_support_available=False),
 ]
 
 _user_language_preferences: Dict[str, str] = {}
