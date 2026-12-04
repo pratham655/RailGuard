@@ -119,7 +119,7 @@ def create_access_token(
 
 
 def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
-    """Decode and verify a signed JWT access token. Returns payload dict if valid."""
+    """Decode an HS256 JWT and enforce the access-token header and claim contract."""
     try:
         parts = token.split(".")
         if len(parts) != 3:
@@ -128,27 +128,42 @@ def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
         header_b64, payload_b64, signature_b64 = parts
         unsigned_token = f"{header_b64}.{payload_b64}"
 
-        # Verify signature in constant time
+        # Verify signature in constant time before trusting any token content.
         expected_sig = hmac.new(
             settings.SECRET_KEY.encode("utf-8"),
             unsigned_token.encode("ascii"),
             hashlib.sha256,
         ).digest()
         actual_sig = _b64url_decode(signature_b64)
-
         if not hmac.compare_digest(expected_sig, actual_sig):
             return None
 
-        # Verify payload and expiry
-        payload_bytes = _b64url_decode(payload_b64)
-        payload = json.loads(payload_bytes.decode("utf-8"))
+        header = json.loads(_b64url_decode(header_b64).decode("utf-8"))
+        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+        if not isinstance(header, dict) or not isinstance(payload, dict):
+            return None
+
+        # This verifier issues and accepts only HS256 access tokens. Never infer
+        # the accepted algorithm from an untrusted JWT header.
+        if header.get("alg") != "HS256" or header.get("typ") != "JWT":
+            return None
+        if payload.get("type") != "access":
+            return None
+
+        subject = payload.get("sub")
+        expires_at = payload.get("exp")
+        issued_at = payload.get("iat")
+        if not isinstance(subject, str) or not subject.strip():
+            return None
+        if type(expires_at) is not int or type(issued_at) is not int:
+            return None
 
         now = int(time.time())
-        if payload.get("exp", 0) < now:
+        if expires_at <= now or issued_at > now:
             return None
 
         return payload
-    except Exception as exc:
+    except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         logger.debug("Failed decoding access token: %s", exc)
         return None
 
