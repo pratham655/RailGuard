@@ -1,5 +1,6 @@
 """Multi-worker-safe atomic rate limiter backed by MongoDB with bounded local fallback."""
 
+import ipaddress
 import logging
 import time
 from collections import OrderedDict
@@ -15,18 +16,61 @@ from app.core.database import db_manager, sanitize_error_text
 logger = logging.getLogger(__name__)
 
 _LOCAL_BUCKET_CAP = 2000
-_local_buckets: OrderedDict[str, Tuple[int, float]] = OrderedDict()
+_local_buckets: OrderedDict[str, Tuple[int, float]] = {}
 
 
 def extract_client_ip(request: Request) -> str:
+    """Resolve a client IP without trusting forwarding headers from arbitrary peers.
+
+    X-Forwarded-For is considered only when the immediate TCP peer belongs to an
+    explicitly configured TRUSTED_PROXY_CIDRS network. Walk the forwarded chain
+    from right to left and return the first untrusted hop. If the peer, CIDR
+    configuration, or forwarded chain is malformed, fall back to the TCP peer.
+    """
+    peer = request.client.host if request.client and request.client.host else None
+    if not peer:
+        return "unknown"
+
+    try:
+        peer_ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return peer
+
+    configured_cidrs = settings.TRUSTED_PROXY_CIDRS or []
+    if not configured_cidrs:
+        return str(peer_ip)
+
+    try:
+        trusted_networks = [ipaddress.ip_network(cidr, strict=False) for cidr in configured_cidrs]
+    except ValueError:
+        logger.error("Invalid TRUSTED_PROXY_CIDRS configuration; ignoring forwarded client IP")
+        return str(peer_ip)
+
+    if not any(peer_ip.version == network.version and peer_ip in network for network in trusted_networks):
+        return str(peer_ip)
+
     forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        first = forwarded.split(",")[0].strip()
-        if first:
-            return first
-    if request.client and request.client.host:
-        return request.client.host
-    return "unknown"
+    if not forwarded:
+        return str(peer_ip)
+
+    try:
+        forwarded_ips = [ipaddress.ip_address(value.strip()) for value in forwarded.split(",")]
+    except ValueError:
+        logger.warning("Malformed X-Forwarded-For header from trusted proxy; using proxy peer IP")
+        return str(peer_ip)
+
+    if not forwarded_ips:
+        return str(peer_ip)
+
+    for candidate in reversed(forwarded_ips):
+        if not any(
+            candidate.version == network.version and candidate in network
+            for network in trusted_networks
+        ):
+            return str(candidate)
+
+    # A chain containing only trusted proxy addresses has no verifiable client.
+    return str(peer_ip)
 
 
 async def enforce_rate_limit(
