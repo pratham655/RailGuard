@@ -99,3 +99,26 @@ def test_missing_forwarded_header_returns_peer_even_when_proxy_is_trusted(monkey
     request = make_request(peer="10.0.0.2")
 
     assert extract_client_ip(request) == "10.0.0.2"
+
+
+@pytest.mark.asyncio
+async def test_offline_fallback_uses_bounded_lru_bucket_store(monkeypatch):
+    from app.core import rate_limiter
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    monkeypatch.setattr(rate_limiter.db_manager, "is_connected", False)
+    monkeypatch.setattr(rate_limiter.db_manager, "db", None)
+    monkeypatch.setattr(rate_limiter, "_local_buckets", {})
+
+    request = make_request(peer="198.51.100.24")
+    request.scope["path"] = "/api/v1/test"
+
+    await rate_limiter.enforce_rate_limit(
+        scope="proxy-regression",
+        request=request,
+        max_requests=5,
+        window_seconds=60,
+    )
+
+    assert len(rate_limiter._local_buckets) == 1
