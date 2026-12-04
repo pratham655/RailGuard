@@ -8,7 +8,10 @@ class LanguageInfo(BaseModel):
     native_name: str = Field(..., description="Native script representation")
     direction: str = Field(default="ltr", description="'ltr' or 'rtl'")
     is_scheduled_indian_language: bool = True
-    voice_support_available: bool = True
+    voice_support_available: bool = Field(
+        default=False,
+        description="Whether voice interaction is currently implemented and enabled for this language.",
+    )
 
 
 class UserLanguagePreference(BaseModel):

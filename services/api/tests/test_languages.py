@@ -28,6 +28,17 @@ async def test_list_languages_contains_12_indian_languages():
 
 
 @pytest.mark.asyncio
+async def test_language_catalog_does_not_advertise_unavailable_voice_support():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/api/v1/languages")
+
+    assert response.status_code == 200
+    languages = response.json()
+    assert all(language["voice_support_available"] is False for language in languages)
+
+
+@pytest.mark.asyncio
 async def test_user_language_preference_flow():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
