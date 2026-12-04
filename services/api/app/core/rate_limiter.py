@@ -16,7 +16,7 @@ from app.core.database import db_manager, sanitize_error_text
 logger = logging.getLogger(__name__)
 
 _LOCAL_BUCKET_CAP = 2000
-_local_buckets: OrderedDict[str, Tuple[int, float]] = {}
+_local_buckets: OrderedDict[str, Tuple[int, float]] = OrderedDict()
 
 
 def extract_client_ip(request: Request) -> str:
