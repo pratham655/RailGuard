@@ -146,10 +146,11 @@ class EmergencyRepository:
         now_utc = datetime.now(timezone.utc).isoformat()
         incident_id = str(uuid.uuid4())
 
-        # Determine notified contacts if requested
-        notified = []
-        if payload.notify_trusted_contacts:
-            notified.append(f"trusted_contact_alert_queued:{user_id}")
+        # No trusted-contact delivery provider is configured yet. Never represent
+        # a requested notification as queued or delivered until a real provider
+        # confirms acceptance.
+        notified: List[str] = []
+        notification_status = "NOT_CONFIGURED" if payload.notify_trusted_contacts else "NOT_REQUESTED"
 
         incident = EmergencyIncident(
             incident_id=incident_id,
@@ -162,9 +163,10 @@ class EmergencyRepository:
             latitude=payload.latitude,
             longitude=payload.longitude,
             description=payload.description,
-            status="NOTIFIED_CONTACTS" if payload.notify_trusted_contacts else "LOGGED",
+            status="LOGGED",
             created_at_utc=now_utc,
             trusted_contacts_notified=notified,
+            trusted_contacts_notification_status=notification_status,
         )
 
         data = incident.model_dump()
