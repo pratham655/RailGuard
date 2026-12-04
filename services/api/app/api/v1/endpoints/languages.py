@@ -2,7 +2,11 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 
+from app.api.v1.endpoints.auth import get_optional_current_user
+from app.core.config import settings
+from app.repositories.user import UserRepository, get_user_repository
 from app.schemas.languages import LanguageInfo, UpdateLanguagePayload, UserLanguagePreference
+from app.schemas.user import UserResponse
 
 router = APIRouter()
 
@@ -25,7 +29,18 @@ SUPPORTED_LANGUAGES: List[LanguageInfo] = [
 _user_language_preferences: Dict[str, str] = {}
 
 
-def get_current_user_id(x_passenger_id: Optional[str] = Header(None)) -> str:
+def get_current_user_id(
+    current_user: Optional[UserResponse] = Depends(get_optional_current_user),
+    x_passenger_id: Optional[str] = Header(None),
+) -> str:
+    if current_user:
+        return current_user.user_id
+    if settings.ENVIRONMENT.strip().lower() == "production":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required to access passenger language preferences.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return x_passenger_id.strip() if x_passenger_id and x_passenger_id.strip() else "passenger_default"
 
 
@@ -49,8 +64,16 @@ async def list_languages() -> List[LanguageInfo]:
 )
 async def get_user_language(
     user_id: str = Depends(get_current_user_id),
+    current_user: Optional[UserResponse] = Depends(get_optional_current_user),
+    repo: UserRepository = Depends(get_user_repository),
 ) -> UserLanguagePreference:
-    selected = _user_language_preferences.get(user_id, "en")
+    if current_user:
+        user = await repo.get_by_id(user_id)
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Passenger account not found.")
+        selected = user.get("preferred_language", "en")
+    else:
+        selected = _user_language_preferences.get(user_id, "en")
     return UserLanguagePreference(
         user_id=user_id,
         selected_language_code=selected,
@@ -68,6 +91,8 @@ async def get_user_language(
 async def update_user_language(
     payload: UpdateLanguagePayload,
     user_id: str = Depends(get_current_user_id),
+    current_user: Optional[UserResponse] = Depends(get_optional_current_user),
+    repo: UserRepository = Depends(get_user_repository),
 ) -> UserLanguagePreference:
     code = payload.language_code.strip().lower()
     if not any(lang.code == code for lang in SUPPORTED_LANGUAGES):
@@ -76,7 +101,13 @@ async def update_user_language(
             detail=f"Language '{code}' is not supported. Supported codes: {[l.code for l in SUPPORTED_LANGUAGES]}",
         )
 
-    _user_language_preferences[user_id] = code
+    if current_user:
+        updated_user = await repo.update_profile(user_id, {"preferred_language": code})
+        if not updated_user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Passenger account not found.")
+    else:
+        # Explicit development/test identities remain isolated in process-local storage.
+        _user_language_preferences[user_id] = code
     return UserLanguagePreference(
         user_id=user_id,
         selected_language_code=code,
