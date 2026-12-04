@@ -16,7 +16,13 @@ async def get_current_user_id(
 ) -> str:
     if current_user:
         return current_user.user_id
-    if settings.ENVIRONMENT.strip().lower() != "production" and x_passenger_id and x_passenger_id.strip():
+    if settings.ENVIRONMENT.strip().lower() == "production":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required to access passenger emergency incidents.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if x_passenger_id and x_passenger_id.strip():
         return x_passenger_id.strip()
     return "passenger_default"
 
