@@ -73,3 +73,4 @@ class EmergencyIncident(BaseModel):
     status: str = "LOGGED"
     created_at_utc: str
     trusted_contacts_notified: List[str] = Field(default_factory=list)
+    trusted_contacts_notification_status: str = "NOT_REQUESTED"
