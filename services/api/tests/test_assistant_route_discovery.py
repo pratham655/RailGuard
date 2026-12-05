@@ -175,3 +175,20 @@ def test_next_available_query_is_recognized_for_current_schedule_only():
     assert not _is_next_available_query(
         "Find trains from Chennai Central to Mysuru."
     )
+
+
+@pytest.mark.asyncio
+async def test_city_query_prefers_unique_configured_primary_station_hub():
+    from app.api.v1.endpoints.assistant import _resolve_station_query
+
+    stations = [
+        SimpleNamespace(code="SBC", name="KSR Bengaluru City", city="Bengaluru", source_priority=100),
+        SimpleNamespace(code="SMVB", name="SMVT Bengaluru", city="Bengaluru", source_priority=100),
+        SimpleNamespace(code="YPR", name="Yesvantpur Junction", city="Bengaluru", source_priority=100),
+    ]
+    provider = SimpleNamespace(search_stations=AsyncMock(return_value=stations))
+
+    station, options = await _resolve_station_query("Bengaluru", provider)
+
+    assert station.code == "SBC"
+    assert [item.code for item in options] == ["SBC"]
