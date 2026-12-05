@@ -82,6 +82,19 @@ async def enforce_cookie_csrf_origin(request: Request, call_next):
     return await call_next(request)
 
 
+@app.get("/", tags=["Root"], status_code=status.HTTP_200_OK)
+async def api_root():
+    """Return a small public landing response for the RailGuard API."""
+    return {
+        "service": "RailGuard API",
+        "description": "Indian Railways Intelligence Platform",
+        "status": "operational",
+        "version": settings.VERSION,
+        "docs": "/docs",
+        "health": "/health",
+    }
+
+
 @app.get("/health", tags=["Root"], status_code=status.HTTP_200_OK)
 async def root_health():
     return JSONResponse(
