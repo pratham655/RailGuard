@@ -156,3 +156,42 @@ def test_deterministic_journey_reply_handles_missing_next_stop_and_negative_dela
     assert "14 min early" in reply
     assert "does not currently provide the next stop" in reply
     assert "+-14" not in reply
+
+
+
+def test_family_connect_intent_is_detected_for_natural_sharing_questions():
+    from app.api.v1.endpoints.assistant import _is_family_connect_intent
+
+    assert _is_family_connect_intent("How can I share my live train journey with my family using RailGuard?")
+    assert _is_family_connect_intent("How do I generate a Family Connect sharing link?")
+    assert not _is_family_connect_intent("What is the current running status of Train 20607?")
+
+
+def test_family_connect_reply_explains_railguard_flow_without_generic_fallback():
+    from app.api.v1.endpoints.assistant import _deterministic_grounded_reply
+
+    reply = _deterministic_grounded_reply(
+        "How can I share my live train journey with my family using RailGuard?",
+        None, None, None, None, None, None,
+        {"family_connect_intent": True, "is_greeting": False},
+    )
+
+    assert "Family Connect" in reply
+    assert "My Journeys" in reply
+    assert "share" in reply.lower()
+    assert "link" in reply.lower()
+    assert "Ask me about a specific train number" not in reply
+
+
+def test_unresolved_train_name_returns_specific_directory_limitation():
+    from app.api.v1.endpoints.assistant import _deterministic_grounded_reply
+
+    reply = _deterministic_grounded_reply(
+        "Does Kittur Rani Chennamma Express stop at Bengaluru?",
+        None, None, None, None, None, None,
+        {"train_name_query": True, "requested_train_name": "Kittur Rani Chennamma Express"},
+    )
+
+    assert "Kittur Rani Chennamma Express" in reply
+    assert "verified railway directory" in reply
+    assert "Ask me about a specific train number" not in reply
