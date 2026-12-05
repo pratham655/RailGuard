@@ -34,6 +34,8 @@ _SEARCH_STOPWORDS = {
     "late", "delay", "delayed", "status", "where", "live", "please", "tell",
     "me", "check", "for", "of", "on", "today", "now", "when", "does", "my",
     "which", "are", "how", "and", "to", "from", "in",
+    # Conversational follow-up words are not train-name identifiers.
+    "next", "station", "its", "their", "stop", "platform",
 }
 
 
@@ -45,7 +47,11 @@ async def _find_recent_train_in_history(
     history: List[ChatMessage],
     provider: BaseRailwayProvider,
 ) -> Optional[Train]:
+    # Assistant replies may contain suggested train numbers; only passenger messages
+    # are allowed to establish conversational train context.
     for msg in reversed(history):
+        if msg.role.lower() != "user":
+            continue
         nums = re.findall(r"\b(\d{4,5})\b", msg.content)
         for num in nums:
             found = await provider.get_train_by_number(num)
@@ -126,24 +132,25 @@ async def _gather_grounded_context(
         train = await provider.get_train_by_number(target_train_number)
 
     # 2. Train name/brand search in current message (e.g. "Rajdhani Express", "Vande Bharat")
+    name_terms = [
+        word for word in re.findall(r"[A-Za-z]+", q)
+        if len(word) >= 3 and word not in _SEARCH_STOPWORDS
+    ]
+    has_new_train_name = bool(name_terms)
     if train is None and not target_train_number:
         name_matches = await _search_trains_by_message_terms(raw_msg, provider)
         if name_matches:
-            # Prefer prior train from conversation history if it matches the named service
-            if prior_train and any(m.train_number == prior_train.train_number for m in name_matches):
-                train = prior_train
-                target_train_number = prior_train.train_number
+            # Reuse history only when the newly named service actually includes that train.
+            # Otherwise resolve a unique current match or ask for clarification.
+            matching_prior = next(
+                (match for match in name_matches
+                 if prior_train and match.train_number == prior_train.train_number),
+                None,
+            )
+            if matching_prior:
+                train = matching_prior
+                target_train_number = matching_prior.train_number
                 context_resolved_from_history = True
-                ambiguous_trains = [
-                    {
-                        "train_number": m.train_number,
-                        "train_name": m.train_name,
-                        "origin": m.origin_station_code,
-                        "destination": m.destination_station_code,
-                    }
-                    for m in name_matches
-                    if m.train_number != prior_train.train_number
-                ][:4]
             elif len(name_matches) == 1:
                 train = name_matches[0]
                 target_train_number = train.train_number
@@ -158,14 +165,15 @@ async def _gather_grounded_context(
                     for m in name_matches[:5]
                 ]
 
-    # 3. Pronouns / contextual follow-ups referring back to previously discussed train
-    if train is None and not target_train_number and not ambiguous_trains:
+    # 3. Pronouns / contextual follow-ups referring back to previously discussed train.
+    # A new service name with no directory match must not inherit an unrelated old train.
+    if train is None and not target_train_number and not ambiguous_trains and not has_new_train_name:
         contextual_follow_up = any(
             k in q
             for k in [
                 "delay", "late", "status", "running", "where", "next",
                 "stop", "halt", "route", "schedule", "speed", "it", "that train", "this train",
-                "coach", "berth", "seat", "platform",
+                "coach", "berth", "seat", "platform", "what about",
             ]
         )
         if contextual_follow_up:

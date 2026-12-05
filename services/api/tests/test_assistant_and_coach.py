@@ -40,3 +40,43 @@ async def test_get_station_facilities():
         assert data["station_code"] == "NDLS"
         assert "accessibility" in data
         assert len(data["amenities"]) >= 3
+
+
+
+@pytest.mark.asyncio
+async def test_assistant_history_ignores_train_numbers_from_assistant_replies():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.api.v1.endpoints.assistant import _find_recent_train_in_history
+    from app.schemas.assistant import ChatMessage
+
+    provider = SimpleNamespace(get_train_by_number=AsyncMock(return_value=SimpleNamespace(train_number="12002")))
+    history = [
+        ChatMessage(role="user", content="What facilities are at NDLS station?"),
+        ChatMessage(role="assistant", content="Multiple matches found: 12002 (Shatabdi Express)."),
+    ]
+
+    result = await _find_recent_train_in_history(history, provider)
+
+    assert result is None
+    provider.get_train_by_number.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_assistant_history_uses_last_user_mentioned_train_not_assistant_suggestions():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.api.v1.endpoints.assistant import _find_recent_train_in_history
+    from app.schemas.assistant import ChatMessage
+
+    expected_train = SimpleNamespace(train_number="12618")
+    provider = SimpleNamespace(get_train_by_number=AsyncMock(side_effect=lambda number: expected_train if number == "12618" else None))
+    history = [
+        ChatMessage(role="user", content="Check train 12618"),
+        ChatMessage(role="assistant", content="You may also mean train 12002."),
+    ]
+
+    result = await _find_recent_train_in_history(history, provider)
+
+    assert result is expected_train
+    provider.get_train_by_number.assert_awaited_once_with("12618")
