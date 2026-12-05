@@ -252,7 +252,7 @@ async def _discover_route_matches(message: str, provider: BaseRailwayProvider) -
     trains, total, _, routes, catalogue = await discover(
         from_station=origin.code,
         to_station=destination.code,
-        include_historical=True,
+        include_historical=not _is_next_available_query(message),
         page=1,
         limit=50,
     )
@@ -282,6 +282,10 @@ async def _discover_route_matches(message: str, provider: BaseRailwayProvider) -
             "is_historical_archival": train.is_historical_archival,
             "data_freshness": train.data_freshness or train.provenance.freshness.value,
             "source": train.source or train.provenance.provider_id,
+            "intermediate_stations": [
+                {"code": halt.station_code, "name": halt.station_name}
+                for halt in halts[start + 1:end]
+            ],
         })
 
     return {
@@ -374,6 +378,7 @@ async def _gather_grounded_context(
     ]
     journey_intent = _is_journey_intent(raw_msg)
     route_search_intent = _is_route_search_query(raw_msg)
+    between_stations_query = _is_between_stations_query(raw_msg)
     family_connect_intent = _is_family_connect_intent(raw_msg)
     train_route_query = _is_train_route_query(raw_msg)
     has_new_train_name = bool(name_terms) and not journey_intent and not family_connect_intent
@@ -524,6 +529,8 @@ async def _gather_grounded_context(
         "context_resolved_from_history": context_resolved_from_history,
         "journey_intent": journey_intent,
         "route_search_intent": route_search_intent,
+        "between_stations_query": between_stations_query,
+        "next_available_query": _is_next_available_query(raw_msg),
         "route_discovery": route_discovery,
         "station_facilities_query": station_facilities_query,
         "station_query_text": station_query_text,
@@ -612,6 +619,27 @@ def _deterministic_grounded_reply(
 
     if verified_facts.get("route_search_intent"):
         discovery = verified_facts.get("route_discovery") or {}
+        if verified_facts.get("between_stations_query") and discovery.get("status") == "ok":
+            ordered_stops = []
+            seen_codes = set()
+            for item in discovery.get("results", []):
+                for stop in item.get("intermediate_stations", []):
+                    code = stop.get("code")
+                    if code and code not in seen_codes:
+                        seen_codes.add(code)
+                        ordered_stops.append(f"{stop.get('name') or code} ({code})")
+            if ordered_stops:
+                return (
+                    f"Major intermediate stations between {discovery['origin']['name']} "
+                    f"({discovery['origin']['code']}) and {discovery['destination']['name']} "
+                    f"({discovery['destination']['code']}) in the available route catalogue include: "
+                    + ", ".join(ordered_stops)
+                    + ". Stops can vary by train; ask for a specific train to see its exact halt sequence."
+                )
+            return (
+                f"I resolved {discovery['origin']['name']} to {discovery['destination']['name']}, "
+                "but the available route records do not list intermediate station stops."
+            )
         if discovery.get("status") == "station_unresolved":
             return (
                 f"I couldn't uniquely resolve the requested stations ({discovery.get('origin_query')} to "
@@ -638,6 +666,14 @@ def _deterministic_grounded_reply(
                 f"{discovery['destination']['name']} ({discovery['destination']['code']}):\n"
                 + "\n".join(lines)
                 + "\nSchedules reflect the available catalogue; verify operational changes with the official railway source."
+            )
+        if verified_facts.get("next_available_query"):
+            return (
+                "I couldn't confirm a next available train from the current verified schedule catalogue for "
+                f"{discovery.get('origin', {}).get('name', discovery.get('origin_query'))} to "
+                f"{discovery.get('destination', {}).get('name', discovery.get('destination_query'))}. "
+                "I excluded 2017 historical records because they cannot establish current availability. "
+                "Please check the official railway booking source for date-specific availability."
             )
         return (
             f"No matching trains were found in the currently available catalogue for "
