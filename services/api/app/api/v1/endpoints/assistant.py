@@ -130,13 +130,26 @@ async def _gather_grounded_context(
         train = await provider.get_train_by_number(target_train_number)
 
     # 2. Train name/brand search in current message (e.g. "Rajdhani Express", "Vande Bharat")
+    name_terms = [
+        word for word in re.findall(r"[A-Za-z]+", q)
+        if len(word) >= 3 and word not in _SEARCH_STOPWORDS
+    ]
+    has_new_train_name = bool(name_terms)
     if train is None and not target_train_number:
         name_matches = await _search_trains_by_message_terms(raw_msg, provider)
         if name_matches:
-            # A train named in the current message always takes precedence over history.
-            # If the current name is ambiguous, ask for clarification instead of silently
-            # substituting a previously discussed train.
-            if len(name_matches) == 1:
+            # Reuse history only when the newly named service actually includes that train.
+            # Otherwise resolve a unique current match or ask for clarification.
+            matching_prior = next(
+                (match for match in name_matches
+                 if prior_train and match.train_number == prior_train.train_number),
+                None,
+            )
+            if matching_prior:
+                train = matching_prior
+                target_train_number = matching_prior.train_number
+                context_resolved_from_history = True
+            elif len(name_matches) == 1:
                 train = name_matches[0]
                 target_train_number = train.train_number
             else:
@@ -150,8 +163,9 @@ async def _gather_grounded_context(
                     for m in name_matches[:5]
                 ]
 
-    # 3. Pronouns / contextual follow-ups referring back to previously discussed train
-    if train is None and not target_train_number and not ambiguous_trains:
+    # 3. Pronouns / contextual follow-ups referring back to previously discussed train.
+    # A new service name with no directory match must not inherit an unrelated old train.
+    if train is None and not target_train_number and not ambiguous_trains and not has_new_train_name:
         contextual_follow_up = any(
             k in q
             for k in [
