@@ -415,10 +415,13 @@ async def _gather_grounded_context(
     if not route_search_intent and not train_match and any(term in q for term in ("there", "that station", "its facilities", "those facilities")):
         station_sources.extend(m.content for m in reversed(payload.conversation_history[-4:]) if m.role.lower() == "user")
     station_facilities_query = _is_station_facilities_query(raw_msg)
+    station_query_text = _extract_station_query(raw_msg) if station_facilities_query else None
     for src_text in station_sources:
         if station_facilities_query:
             station_query = _extract_station_query(src_text)
             if station_query:
+                if src_text == raw_msg:
+                    station_query_text = station_query
                 matched_station, _ = await _resolve_station_query(station_query, provider)
                 if matched_station:
                     break
@@ -435,7 +438,7 @@ async def _gather_grounded_context(
 
     destination_info = None
     # Trigger destination discovery only for tourist/places/city queries, NOT operational 'next station' queries
-    if matched_station and any(
+    if matched_station and not station_facilities_query and any(
         k in q
         for k in ["visit", "place", "attraction", "food", "eat", "destination", "explore", "sightseeing", "tourist", "city", "hotel", "amenities", "facility", "facilities"]
     ):
@@ -475,6 +478,7 @@ async def _gather_grounded_context(
         "route_search_intent": route_search_intent,
         "route_discovery": route_discovery,
         "station_facilities_query": station_facilities_query,
+        "station_query_text": station_query_text,
         "family_connect_intent": family_connect_intent,
         "train_route_query": train_route_query,
         "train_name_query": bool(train_route_query and not target_train_number),
@@ -644,6 +648,14 @@ def _deterministic_grounded_reply(
             + (f", {destination_info.state}" if destination_info.state else "")
             + f"){platform_clause} "
             "Detailed attraction feeds require live Wikimedia connectivity or an optional Places API key."
+        )
+
+    if verified_facts.get("station_facilities_query") and not matched_station:
+        requested_station = verified_facts.get("station_query_text") or "the requested station"
+        return (
+            f"I couldn't uniquely match {requested_station} in the configured station directory, "
+            "so I can't verify its waiting rooms, retiring rooms, food options, accessibility, parking, or enquiry services. "
+            "Please provide the station code or its full official name; I won't invent facility information."
         )
 
     if not train and matched_station and verified_facts.get("station_facilities_query"):
