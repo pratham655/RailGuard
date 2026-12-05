@@ -64,8 +64,9 @@ class BaseAIProvider(ABC):
             "   - Live Railway Telemetry (telemetry_status='LIVE_TELEMETRY'): real-time delay, speed, next station, source timestamp — always keep live telemetry clearly distinct from static route schedules.\n"
             "   - Cached Verified Data (telemetry_status='CACHED_VERIFIED_DATA'): explicitly label it as cached/recent, not guaranteed live right now.\n"
             "   - Unavailable (telemetry_status='UNAVAILABLE'): explicitly state that live running status is currently unavailable from telemetry feeds; never claim live status or invent delays, ETAs, platforms, speeds, or next stations.\n"
-            "5. If the user asks about weather or topics outside verified railway records without a configured provider, state clearly that data is unavailable and never invent it.\n"
-            "6. NEVER fabricate emergency helpline numbers — only cite 139 (RailMadad), 112 (Police/Emergency), 102 (Ambulance), 101 (Fire), 181/1091 (Women), 1098 (Childline).\n"
+            "5. For journey_intent=true, answer the passenger's journey question, not just the train status: summarize the verified origin, destination, distance, available scheduled stops and listed classes; explain how to track the train in RailGuard Live Tracking and recommend NTES/station displays for operational confirmation. Clearly label cached telemetry and disclose missing next-stop data. Never invent ETAs, stops, or platform numbers.\n"
+            "6. If the user asks about weather or topics outside verified railway records without a configured provider, state clearly that data is unavailable and never invent it.\n"
+            "7. NEVER fabricate emergency helpline numbers — only cite 139 (RailMadad), 112 (Police/Emergency), 102 (Ambulance), 101 (Fire), 181/1091 (Women), 1098 (Childline).\n"
             f"\nVerified Backend Context:\n{json.dumps(verified_facts, default=str)}"
         )
 
