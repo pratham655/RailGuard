@@ -34,6 +34,8 @@ _SEARCH_STOPWORDS = {
     "late", "delay", "delayed", "status", "where", "live", "please", "tell",
     "me", "check", "for", "of", "on", "today", "now", "when", "does", "my",
     "which", "are", "how", "and", "to", "from", "in",
+    # Conversational follow-up words are not train-name identifiers.
+    "next", "station", "its", "their", "stop", "platform",
 }
 
 
