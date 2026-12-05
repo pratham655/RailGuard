@@ -45,7 +45,11 @@ async def _find_recent_train_in_history(
     history: List[ChatMessage],
     provider: BaseRailwayProvider,
 ) -> Optional[Train]:
+    # Assistant replies may contain suggested train numbers; only passenger messages
+    # are allowed to establish conversational train context.
     for msg in reversed(history):
+        if msg.role.lower() != "user":
+            continue
         nums = re.findall(r"\b(\d{4,5})\b", msg.content)
         for num in nums:
             found = await provider.get_train_by_number(num)
