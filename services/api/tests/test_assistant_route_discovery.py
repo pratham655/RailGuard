@@ -6,6 +6,7 @@ import pytest
 from app.api.v1.endpoints.assistant import (
     _discover_route_matches,
     _parse_origin_destination,
+    _is_route_search_query,
 )
 
 
@@ -150,3 +151,26 @@ async def test_station_resolution_keeps_same_named_stations_in_different_cities_
 
     assert station is None
     assert {item.code for item in options} == {"AAA", "BBB"}
+
+
+def test_parse_origin_destination_supports_between_station_questions():
+    assert _parse_origin_destination(
+        "What are the major stations between Bengaluru and Mysuru?"
+    ) == ("Bengaluru", "Mysuru")
+
+
+def test_major_stations_between_is_recognized_as_route_discovery():
+    assert _is_route_search_query(
+        "What are the major stations between Bengaluru and Mysuru?"
+    )
+
+
+def test_next_available_query_is_recognized_for_current_schedule_only():
+    from app.api.v1.endpoints.assistant import _is_next_available_query
+
+    assert _is_next_available_query(
+        "What is the next available train from Chennai Central to Mysuru?"
+    )
+    assert not _is_next_available_query(
+        "Find trains from Chennai Central to Mysuru."
+    )
