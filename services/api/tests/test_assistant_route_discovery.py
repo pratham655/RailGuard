@@ -122,3 +122,31 @@ def test_station_facilities_are_deterministic_even_when_station_is_not_resolved(
         facts,
         "I'm travelling through Alpha Junction. Explain passenger facilities."
     )
+
+
+@pytest.mark.asyncio
+async def test_station_resolution_collapses_duplicate_alias_records_to_richer_canonical_record():
+    from app.api.v1.endpoints.assistant import _resolve_station_query
+
+    legacy = SimpleNamespace(code="BCT", name="Mumbai Central", city=None, source_priority=100, latitude=None, longitude=None)
+    current = SimpleNamespace(code="MMCT", name="Mumbai Central", city="Mumbai", source_priority=100, latitude=18.9696, longitude=72.8194)
+    provider = SimpleNamespace(search_stations=AsyncMock(return_value=[legacy, current]))
+
+    station, options = await _resolve_station_query("Mumbai Central", provider)
+
+    assert station.code == "MMCT"
+    assert [item.code for item in options] == ["MMCT"]
+
+
+@pytest.mark.asyncio
+async def test_station_resolution_keeps_same_named_stations_in_different_cities_ambiguous():
+    from app.api.v1.endpoints.assistant import _resolve_station_query
+
+    mumbai = SimpleNamespace(code="AAA", name="Central Station", city="Mumbai", source_priority=100, latitude=1.0, longitude=1.0)
+    chennai = SimpleNamespace(code="BBB", name="Central Station", city="Chennai", source_priority=100, latitude=2.0, longitude=2.0)
+    provider = SimpleNamespace(search_stations=AsyncMock(return_value=[mumbai, chennai]))
+
+    station, options = await _resolve_station_query("Central Station", provider)
+
+    assert station is None
+    assert {item.code for item in options} == {"AAA", "BBB"}
