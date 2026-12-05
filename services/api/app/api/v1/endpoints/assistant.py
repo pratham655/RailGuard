@@ -114,9 +114,9 @@ def _is_train_route_query(message: str) -> bool:
 
 
 def _requested_train_name(message: str) -> str:
-    match = re.search(r"(?i)(?:of|for|does)\\s+(.+?)(?:\\s+(?:stop|stops|halt|halts|does)|[?!.]|$)", message.strip())
+    match = re.search(r"(?i)(?:of|for|does)\s+(.+?)(?:\s+(?:stop|stops|halt|halts|does)|[?!.]|$)", message.strip())
     if match:
-        value = re.sub(r"(?i)\\s+express$", "", match.group(1)).strip()
+        value = re.sub(r"(?i)\s+express$", "", match.group(1)).strip()
         return value or "the requested train"
     return "the requested train"
 
@@ -386,15 +386,16 @@ def _deterministic_grounded_reply(
 
     if verified_facts.get("family_connect_intent"):
         return (
-            "To share your live journey with family in RailGuard: sign in, open Live Tracking, and select the train you are "
-            "travelling on. Tap Share to open Family Connect, choose your saved journey, and create a time-limited "
+            "To share your live journey with family in RailGuard: sign in and open My Journeys to select the saved journey, "
+            "or open Live Tracking and select your train. Tap Share to open Family Connect, choose the journey, "
+            "and create a time-limited "
             "sharing link. Send that link through WhatsApp, SMS, or any messaging app. Your family can open the public "
             "page to view the journey's available train and running-status details without managing your account. "
             "Only share the link with people you trust. To end access, return to the journey's Family Connect controls "
             "and revoke the active link. Live fields depend on the railway data feed and may be delayed or unavailable."
         )
 
-    if verified_facts.get("train_route_query") and not train:
+    if (verified_facts.get("train_route_query") or verified_facts.get("train_name_query")) and not train:
         requested = verified_facts.get("requested_train_name") or "that train"
         return (
             f"I couldn't match {requested} to a train in RailGuard's currently available verified railway directory, "
