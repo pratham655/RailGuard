@@ -80,3 +80,79 @@ async def test_assistant_history_uses_last_user_mentioned_train_not_assistant_su
 
     assert result is expected_train
     provider.get_train_by_number.assert_awaited_once_with("12618")
+
+
+
+@pytest.mark.asyncio
+async def test_train_name_search_requires_multiple_word_matches_when_phrase_has_no_result():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.api.v1.endpoints.assistant import _search_trains_by_message_terms
+
+    ranikhet = SimpleNamespace(train_number="15013", train_name="RANIKHET EXP")
+    chennamma = SimpleNamespace(train_number="16589", train_name="Kittur Rani Chennamma Express")
+
+    async def search(query):
+        if query == "kittur rani chennamma":
+            return []
+        if query == "rani":
+            return [ranikhet, chennamma]
+        if query == "chennamma":
+            return [chennamma]
+        return []
+
+    provider = SimpleNamespace(search_trains=AsyncMock(side_effect=search))
+    results = await _search_trains_by_message_terms("Kittur Rani Chennamma Express", provider)
+
+    assert [train.train_number for train in results] == ["16589"]
+
+
+def test_journey_intent_detects_origin_destination_follow_up():
+    from app.api.v1.endpoints.assistant import _is_journey_intent
+
+    assert _is_journey_intent("I'm travelling from Chennai to Mysuru.")
+    assert not _is_journey_intent("What is the next station?")
+
+
+def test_deterministic_journey_reply_handles_missing_next_stop_and_negative_delay():
+    from types import SimpleNamespace
+    from app.api.v1.endpoints.assistant import _deterministic_grounded_reply
+
+    train = SimpleNamespace(
+        train_number="20607",
+        train_name="MGR Chennai Central - Mysuru Vande Bharat Express",
+        train_type="Vande Bharat",
+        origin_station_code="MAS",
+        destination_station_code="MYS",
+        total_distance_km=497.0,
+        classes=["CC", "EC"],
+        operating_days=["MON", "TUE"],
+    )
+    reply = _deterministic_grounded_reply(
+        "I'm travelling from Chennai to Mysuru.",
+        "20607",
+        train,
+        {"current_status": "AT_STATION", "current_delay_minutes": -14},
+        None,
+        None,
+        None,
+        {
+            "context_resolved_from_history": True,
+            "journey_intent": True,
+            "telemetry_status": "CACHED_VERIFIED_DATA",
+            "scheduled_halts": [{"name": "Katpadi Junction", "code": "KPD"}],
+            "classes": ["CC", "EC"],
+            "next_station": None,
+            "data_freshness": "VERIFIED_SCHEDULE",
+            "operating_days_verified": True,
+            "is_historical_archival": False,
+            "dataset_version": "railguard-curated-v1",
+        },
+    )
+
+    assert "20607" in reply
+    assert "MAS to MYS" in reply
+    assert "Katpadi Junction (KPD)" in reply
+    assert "14 min early" in reply
+    assert "does not currently provide the next stop" in reply
+    assert "+-14" not in reply
