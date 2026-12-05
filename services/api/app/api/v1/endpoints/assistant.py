@@ -91,6 +91,14 @@ async def _search_trains_by_message_terms(
     return [train for train, _ in ranked]
 
 
+def _is_route_search_query(message: str) -> bool:
+    """A new origin-to-destination search is never a follow-up about the previous train."""
+    q = message.lower()
+    return bool(re.search(r"\bfrom\b.+\bto\b", q)) and any(
+        term in q for term in ("train", "trains", "available", "options", "reach", "travel", "journey")
+    )
+
+
 def _is_journey_intent(message: str) -> bool:
     q = message.lower()
     has_journey_language = any(
@@ -170,14 +178,15 @@ async def _gather_grounded_context(
         if len(word) >= 3 and word not in _SEARCH_STOPWORDS
     ]
     journey_intent = _is_journey_intent(raw_msg)
+    route_search_intent = _is_route_search_query(raw_msg)
     family_connect_intent = _is_family_connect_intent(raw_msg)
     train_route_query = _is_train_route_query(raw_msg)
     has_new_train_name = bool(name_terms) and not journey_intent and not family_connect_intent
-    if train is None and not target_train_number and journey_intent and prior_train:
+    if train is None and not target_train_number and journey_intent and not route_search_intent and prior_train:
         train = prior_train
         target_train_number = prior_train.train_number
         context_resolved_from_history = True
-    if train is None and not target_train_number and not journey_intent:
+    if train is None and not target_train_number and not journey_intent and not route_search_intent:
         name_matches = await _search_trains_by_message_terms(raw_msg, provider)
         if name_matches:
             # Reuse history only when the newly named service actually includes that train.
@@ -207,7 +216,7 @@ async def _gather_grounded_context(
 
     # 3. Pronouns / contextual follow-ups referring back to previously discussed train.
     # A new service name with no directory match must not inherit an unrelated old train.
-    if train is None and not target_train_number and not ambiguous_trains and not has_new_train_name:
+    if train is None and not target_train_number and not ambiguous_trains and not has_new_train_name and not route_search_intent:
         contextual_follow_up = any(
             k in q
             for k in [
@@ -250,9 +259,13 @@ async def _gather_grounded_context(
         else:
             telemetry_status = "UNAVAILABLE"
 
-    # Match station from current message, then recent history, then active journey
+    # Resolve station entities from the current question only. History is used for a station
+    # only when the current message is an explicit contextual follow-up, never for a new query.
     matched_station = None
-    for src_text in [raw_msg] + [m.content for m in reversed(payload.conversation_history[-4:])]:
+    station_sources = [raw_msg]
+    if not route_search_intent and not train_match and any(term in q for term in ("there", "that station", "its facilities", "those facilities")):
+        station_sources.extend(m.content for m in reversed(payload.conversation_history[-4:]) if m.role.lower() == "user")
+    for src_text in station_sources:
         words = re.findall(r"\b[A-Za-z]{2,15}\b", src_text)
         for w in words:
             if w.upper() in _KNOWN_STATION_HUBS:
@@ -301,6 +314,7 @@ async def _gather_grounded_context(
         "operating_days_verified": getattr(train, "operating_days_verified", None) if train else None,
         "context_resolved_from_history": context_resolved_from_history,
         "journey_intent": journey_intent,
+        "route_search_intent": route_search_intent,
         "family_connect_intent": family_connect_intent,
         "train_route_query": train_route_query,
         "train_name_query": bool(train_route_query and not target_train_number),
@@ -436,7 +450,7 @@ def _deterministic_grounded_reply(
             "Detailed attraction feeds require live Wikimedia connectivity or an optional Places API key."
         )
 
-    if matched_station and any(k in q for k in ["facility", "facilities", "amenities", "wheelchair", "platform", "station"]):
+    if not train and matched_station and any(k in q for k in ["facility", "facilities", "amenities", "wheelchair", "platform", "station"]):
         platform_text = (
             f"operates {matched_station.platforms_count} platform(s)"
             if matched_station.platforms_count is not None
@@ -609,6 +623,7 @@ async def chat_with_assistant(
 
     deterministic_intent = bool(
         verified_facts.get("family_connect_intent") or verified_facts.get("train_route_query")
+        or verified_facts.get("train_number") and any(term in payload.message.lower() for term in ("status", "running", "late", "delay", "where", "next", "live", "eta"))
     )
     llm_reply, model_used, err_reason = (None, chat_provider.active_model, "deterministic_feature_response") if deterministic_intent else await chat_provider.complete_chat(
         user_message=payload.message,
@@ -689,6 +704,7 @@ async def stream_chat_with_assistant(
     async def event_stream():
         deterministic_intent = bool(
             verified_facts.get("family_connect_intent") or verified_facts.get("train_route_query")
+            or verified_facts.get("train_number") and any(term in payload.message.lower() for term in ("status", "running", "late", "delay", "where", "next", "live", "eta"))
         )
         using_llm = chat_provider.is_configured and not deterministic_intent
         meta_event = {
