@@ -35,7 +35,8 @@ _SEARCH_STOPWORDS = {
     "me", "check", "for", "of", "on", "today", "now", "when", "does", "my",
     "which", "are", "how", "and", "to", "from", "in",
     # Conversational follow-up words are not train-name identifiers.
-    "next", "station", "its", "their", "stop", "platform",
+    "next", "station", "its", "their", "stop", "stops", "halt", "halts", "platform",
+    "at", "bengaluru", "bangalore",
 }
 
 
