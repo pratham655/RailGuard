@@ -150,15 +150,62 @@ def _parse_origin_destination(message: str) -> Tuple[Optional[str], Optional[str
     return (origin or None, destination or None)
 
 
+def _normalized_station_text(value: Optional[str]) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(value or "").lower())
+
+
+def _station_record_completeness(station: Any) -> Tuple[int, int]:
+    """Prefer records with verified location metadata when duplicate catalogue rows overlap."""
+    populated = sum(
+        bool(getattr(station, field, None))
+        for field in ("city", "state", "latitude", "longitude", "zone", "address", "platforms_count")
+    )
+    return (int(getattr(station, "source_priority", 0) or 0), populated)
+
+
+def _collapse_equivalent_station_records(matches: List[Any]) -> List[Any]:
+    """Collapse duplicate rows for one named station only when their locations are compatible.
+
+    A missing city is treated as incomplete metadata, not as evidence of a different station.
+    Records explicitly tied to different cities remain separate and therefore ambiguous.
+    """
+    retained: List[Any] = []
+    for station in matches:
+        station_name = _normalized_station_text(getattr(station, "name", None))
+        station_city = _normalized_station_text(getattr(station, "city", None))
+        duplicate_index = next(
+            (
+                index for index, existing in enumerate(retained)
+                if station_name
+                and station_name == _normalized_station_text(getattr(existing, "name", None))
+                and (
+                    not station_city
+                    or not _normalized_station_text(getattr(existing, "city", None))
+                    or station_city == _normalized_station_text(getattr(existing, "city", None))
+                )
+            ),
+            None,
+        )
+        if duplicate_index is None:
+            retained.append(station)
+            continue
+        existing = retained[duplicate_index]
+        if _station_record_completeness(station) > _station_record_completeness(existing):
+            retained[duplicate_index] = station
+    return retained
+
+
 async def _resolve_station_query(query: str, provider: BaseRailwayProvider):
     """Resolve a free-text station/city query against the configured railway catalogue."""
     matches = await provider.search_stations(query)
     if not matches:
         return None, []
-    needle = re.sub(r"[^a-z0-9]", "", query.lower())
+    matches = _collapse_equivalent_station_records(matches)
+    needle = _normalized_station_text(query)
+
     def score(station):
         fields = [station.code, station.name, station.city]
-        normalized = [re.sub(r"[^a-z0-9]", "", str(value or "").lower()) for value in fields]
+        normalized = [_normalized_station_text(value) for value in fields]
         if needle in normalized:
             return 100
         if any(value.startswith(needle) for value in normalized if value):
@@ -166,6 +213,7 @@ async def _resolve_station_query(query: str, provider: BaseRailwayProvider):
         if any(needle in value for value in normalized if value):
             return 60
         return 0
+
     ranked = sorted(matches, key=lambda station: (-score(station), station.code))
     best_score = score(ranked[0])
     best = [station for station in ranked if score(station) == best_score]
