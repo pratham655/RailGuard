@@ -127,25 +127,46 @@ def _is_deterministic_grounding_intent(verified_facts: Dict[str, Any], message: 
     )
 
 
-def _is_route_search_query(message: str) -> bool:
-    """A new origin-to-destination search is never a follow-up about the previous train."""
+def _is_between_stations_query(message: str) -> bool:
     q = message.lower()
-    return bool(re.search(r"\bfrom\b.+\bto\b", q)) and any(
+    return bool(re.search(r"\bmajor\s+stations?\s+between\b|\bstations?\s+between\b|\broute\s+between\b", q))
+
+
+def _is_next_available_query(message: str) -> bool:
+    q = message.lower()
+    return any(term in q for term in ("next available", "next train", "first available", "earliest train"))
+
+
+def _is_route_search_query(message: str) -> bool:
+    """Recognize train searches and station-to-station route questions."""
+    q = message.lower()
+    from_to = bool(re.search(r"\bfrom\b.+\bto\b", q)) and any(
         term in q for term in ("train", "trains", "available", "options", "reach", "travel", "journey")
     )
-
+    return from_to or _is_between_stations_query(message)
 
 
 def _parse_origin_destination(message: str) -> Tuple[Optional[str], Optional[str]]:
-    """Extract a passenger's origin and destination without relying on fixed station names."""
+    """Extract an origin and destination from from/to or between/and phrasing."""
     match = re.search(
         r"\bfrom\s+(.+?)\s+to\s+(.+?)(?=[?.!,;]|\s+(?:show|list|find|which|what|give|display|tell|include|with)\b|$)",
         message,
         re.IGNORECASE,
     )
+    if not match and _is_between_stations_query(message):
+        match = re.search(
+            r"\bbetween\s+(.+?)\s+and\s+(.+?)(?=[?.!,;]|$)",
+            message,
+            re.IGNORECASE,
+        )
     if not match:
         return None, None
-    origin = re.sub(r"^(?:find|show|list|get|search)\s+(?:me\s+)?(?:the\s+)?(?:trains?\s+)?(?:available\s+)?", "", match.group(1), flags=re.IGNORECASE).strip()
+    origin = re.sub(
+        r"^(?:find|show|list|get|search|what are|what is)\s+(?:me\s+)?(?:the\s+)?(?:major\s+)?(?:railway\s+)?(?:stations?\s+)?",
+        "",
+        match.group(1),
+        flags=re.IGNORECASE,
+    ).strip()
     destination = match.group(2).strip()
     return (origin or None, destination or None)
 
