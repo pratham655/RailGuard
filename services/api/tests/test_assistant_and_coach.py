@@ -195,3 +195,31 @@ def test_unresolved_train_name_returns_specific_directory_limitation():
     assert "Kittur Rani Chennamma Express" in reply
     assert "verified railway directory" in reply
     assert "Ask me about a specific train number" not in reply
+
+
+
+def test_new_origin_destination_search_is_not_a_train_follow_up():
+    from app.api.v1.endpoints.assistant import _is_route_search_query
+
+    assert _is_route_search_query("What trains are available from Yeshwantpur Junction to Chennai Central?")
+    assert _is_route_search_query("Find train options from Bengaluru to Mysuru")
+    assert not _is_route_search_query("What is the next station for that train?")
+
+
+def test_train_status_takes_precedence_over_station_facilities_in_same_context():
+    from types import SimpleNamespace
+    from app.api.v1.endpoints.assistant import _deterministic_grounded_reply
+
+    train = SimpleNamespace(
+        train_number="20607", train_name="MGR Chennai Central - Mysuru Vande Bharat Express",
+        train_type="Vande Bharat", origin_station_code="MAS", destination_station_code="MYS",
+        total_distance_km=497.0, classes=["CC", "EC"], operating_days=["MON", "TUE"],
+    )
+    station = SimpleNamespace(name="KSR Bengaluru City", code="SBC", platforms_count=10, facilities=["WiFi"])
+    reply = _deterministic_grounded_reply(
+        "What is the current running status of train 20607?", "20607", train,
+        {"current_status": "NOT_STARTED", "current_delay_minutes": None}, station, None, None,
+        {"telemetry_status": "LIVE_TELEMETRY", "next_station": None, "data_freshness": "VERIFIED_SCHEDULE"},
+    )
+    assert "20607" in reply
+    assert "KSR Bengaluru" not in reply
