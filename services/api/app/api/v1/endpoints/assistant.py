@@ -99,6 +99,117 @@ def _is_route_search_query(message: str) -> bool:
     )
 
 
+
+def _parse_origin_destination(message: str) -> Tuple[Optional[str], Optional[str]]:
+    """Extract a passenger's origin and destination without relying on fixed station names."""
+    match = re.search(
+        r"\bfrom\s+(.+?)\s+to\s+(.+?)(?=[?.!,;]|\s+(?:show|list|find|which|what|give|display|tell|include|with)\b|$)",
+        message,
+        re.IGNORECASE,
+    )
+    if not match:
+        return None, None
+    origin = re.sub(r"^(?:find|show|list|get|search)\s+(?:me\s+)?(?:the\s+)?(?:trains?\s+)?(?:available\s+)?", "", match.group(1), flags=re.IGNORECASE).strip()
+    destination = match.group(2).strip()
+    return (origin or None, destination or None)
+
+
+async def _resolve_station_query(query: str, provider: BaseRailwayProvider):
+    """Resolve a free-text station/city query against the configured railway catalogue."""
+    matches = await provider.search_stations(query)
+    if not matches:
+        return None, []
+    needle = re.sub(r"[^a-z0-9]", "", query.lower())
+    def score(station):
+        fields = [station.code, station.name, station.city]
+        normalized = [re.sub(r"[^a-z0-9]", "", str(value or "").lower()) for value in fields]
+        if needle in normalized:
+            return 100
+        if any(value.startswith(needle) for value in normalized if value):
+            return 80
+        if any(needle in value for value in normalized if value):
+            return 60
+        return 0
+    ranked = sorted(matches, key=lambda station: (-score(station), station.code))
+    best_score = score(ranked[0])
+    best = [station for station in ranked if score(station) == best_score]
+    if best_score <= 0 or len(best) != 1:
+        return None, ranked[:5]
+    return best[0], ranked[:5]
+
+
+async def _discover_route_matches(message: str, provider: BaseRailwayProvider) -> Dict[str, Any]:
+    """Discover services between arbitrary resolved stations using the provider catalogue."""
+    origin_query, destination_query = _parse_origin_destination(message)
+    if not origin_query or not destination_query:
+        return {"status": "unparsed", "origin_query": origin_query, "destination_query": destination_query, "results": []}
+
+    origin, origin_options = await _resolve_station_query(origin_query, provider)
+    destination, destination_options = await _resolve_station_query(destination_query, provider)
+    if not origin or not destination:
+        return {
+            "status": "station_unresolved",
+            "origin_query": origin_query,
+            "destination_query": destination_query,
+            "origin_options": [{"code": s.code, "name": s.name, "city": s.city} for s in origin_options],
+            "destination_options": [{"code": s.code, "name": s.name, "city": s.city} for s in destination_options],
+            "results": [],
+        }
+
+    discover = getattr(provider, "discover_trains_paginated", None)
+    if not callable(discover):
+        return {
+            "status": "provider_route_discovery_unsupported",
+            "origin": {"code": origin.code, "name": origin.name},
+            "destination": {"code": destination.code, "name": destination.name},
+            "results": [],
+        }
+
+    trains, total, _, routes, catalogue = await discover(
+        from_station=origin.code,
+        to_station=destination.code,
+        include_historical=True,
+        page=1,
+        limit=50,
+    )
+    results = []
+    for train in trains:
+        route = routes.get(train.train_number) if routes else None
+        if route is None:
+            route = await provider.get_train_route(train.train_number)
+        halts = route.halts if route else []
+        start = next((i for i, halt in enumerate(halts) if halt.station_code.upper() == origin.code.upper()), None)
+        end = next((i for i, halt in enumerate(halts) if halt.station_code.upper() == destination.code.upper()), None)
+        if start is None or end is None or start >= end:
+            continue
+        board, alight = halts[start], halts[end]
+        results.append({
+            "train_number": train.train_number,
+            "train_name": train.train_name,
+            "train_type": train.train_type,
+            "origin_code": origin.code,
+            "origin_name": origin.name,
+            "destination_code": destination.code,
+            "destination_name": destination.name,
+            "departure_time": board.scheduled_departure or board.scheduled_arrival,
+            "arrival_time": alight.scheduled_arrival or alight.scheduled_departure,
+            "operating_days": train.operating_days,
+            "operating_days_verified": train.operating_days_verified,
+            "is_historical_archival": train.is_historical_archival,
+            "data_freshness": train.data_freshness or train.provenance.freshness.value,
+            "source": train.source or train.provenance.provider_id,
+        })
+
+    return {
+        "status": "ok" if results else "no_matches",
+        "origin": {"code": origin.code, "name": origin.name},
+        "destination": {"code": destination.code, "name": destination.name},
+        "total_matching": total,
+        "catalogue_status": str(getattr(catalogue.get("catalogue_status"), "value", catalogue.get("catalogue_status"))),
+        "catalogue_status_detail": catalogue.get("status_detail"),
+        "results": results,
+    }
+
 def _is_journey_intent(message: str) -> bool:
     q = message.lower()
     has_journey_language = any(
@@ -234,6 +345,8 @@ async def _gather_grounded_context(
                 target_train_number = active_journey.train_number
                 train = await provider.get_train_by_number(target_train_number)
 
+    route_discovery = await _discover_route_matches(raw_msg, provider) if route_search_intent else None
+
     route = await provider.get_train_route(target_train_number) if train else None
     live_status = None
     telemetry_status = "NOT_REQUESTED"
@@ -288,6 +401,8 @@ async def _gather_grounded_context(
     is_safety_query = any(k in q for k in ["emergency", "police", "help", "sos", "medical", "seat", "dispute", "helpline"])
 
     tools_called: List[str] = []
+    if route_discovery is not None:
+        tools_called.append("discover_trains_between_stations")
     if train or matched_station or ambiguous_trains:
         tools_called.append("get_verified_schedule_catalogue")
     if live_status is not None:
@@ -315,6 +430,7 @@ async def _gather_grounded_context(
         "context_resolved_from_history": context_resolved_from_history,
         "journey_intent": journey_intent,
         "route_search_intent": route_search_intent,
+        "route_discovery": route_discovery,
         "family_connect_intent": family_connect_intent,
         "train_route_query": train_route_query,
         "train_name_query": bool(train_route_query and not target_train_number),
@@ -396,6 +512,42 @@ def _deterministic_grounded_reply(
         return (
             "Hello! I am RailGuard Assistant. Ask me about Indian Railways trains (for example Train 12951 or 20607), "
             "live status, station facilities, destination guides, or safety helplines (139 / 112)."
+        )
+
+    if verified_facts.get("route_search_intent"):
+        discovery = verified_facts.get("route_discovery") or {}
+        if discovery.get("status") == "station_unresolved":
+            return (
+                f"I couldn't uniquely resolve the requested stations ({discovery.get('origin_query')} to "
+                f"{discovery.get('destination_query')}). Please clarify the station names or use their station codes. "
+                f"Origin matches: {discovery.get('origin_options') or 'none'}. "
+                f"Destination matches: {discovery.get('destination_options') or 'none'}."
+            )
+        if discovery.get("status") == "provider_route_discovery_unsupported":
+            return "The configured railway data provider does not currently support origin-to-destination discovery."
+        if discovery.get("status") == "ok":
+            lines = []
+            for item in discovery.get("results", []):
+                days = ", ".join(item.get("operating_days") or []) or "not available"
+                schedule_type = "historical baseline" if item.get("is_historical_archival") else "catalogue schedule"
+                verification = "operating days verified" if item.get("operating_days_verified") else "operating days unverified"
+                lines.append(
+                    f"{item['train_number']} — {item['train_name']} ({item['train_type']}): "
+                    f"{item.get('departure_time') or 'departure unavailable'} → "
+                    f"{item.get('arrival_time') or 'arrival unavailable'}; days: {days} "
+                    f"({schedule_type}; {verification}; source: {item.get('source') or 'unspecified'})."
+                )
+            return (
+                f"Trains found from {discovery['origin']['name']} ({discovery['origin']['code']}) to "
+                f"{discovery['destination']['name']} ({discovery['destination']['code']}):\n"
+                + "\n".join(lines)
+                + "\nSchedules reflect the available catalogue; verify operational changes with the official railway source."
+            )
+        return (
+            f"No matching trains were found in the currently available catalogue for "
+            f"{discovery.get('origin', {}).get('name', discovery.get('origin_query'))} to "
+            f"{discovery.get('destination', {}).get('name', discovery.get('destination_query'))}. "
+            f"{discovery.get('catalogue_status_detail') or 'The provider returned no matching route records.'}"
         )
 
     if verified_facts.get("family_connect_intent"):
@@ -622,7 +774,7 @@ async def chat_with_assistant(
     ) = await _gather_grounded_context(payload, current_user, x_passenger_id, repo, provider, dest_provider)
 
     deterministic_intent = bool(
-        verified_facts.get("family_connect_intent") or verified_facts.get("train_route_query")
+        verified_facts.get("family_connect_intent") or verified_facts.get("train_route_query") or verified_facts.get("route_search_intent")
         or (verified_facts.get("train_number") and verified_facts.get("station") and any(term in payload.message.lower() for term in ("status", "running", "late", "delay", "where", "next", "live", "eta")))
     )
     llm_reply, model_used, err_reason = (None, chat_provider.active_model, "deterministic_feature_response") if deterministic_intent else await chat_provider.complete_chat(
