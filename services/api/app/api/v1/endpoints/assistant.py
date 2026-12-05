@@ -116,7 +116,7 @@ def _is_train_route_query(message: str) -> bool:
 def _requested_train_name(message: str) -> str:
     match = re.search(r"(?i)(?:of|for|does)\s+(.+?)(?:\s+(?:stop|stops|halt|halts|does)|[?!.]|$)", message.strip())
     if match:
-        value = re.sub(r"(?i)\s+express$", "", match.group(1)).strip()
+        value = match.group(1).strip()
         return value or "the requested train"
     return "the requested train"
 
