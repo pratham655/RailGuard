@@ -88,3 +88,27 @@ async def test_route_discovery_does_not_guess_when_station_name_is_ambiguous():
 
     assert result["status"] == "station_unresolved"
     provider.discover_trains_paginated.assert_not_awaited()
+
+
+
+def test_station_facilities_query_extracts_full_station_name_without_fixed_station_list():
+    from app.api.v1.endpoints.assistant import _extract_station_query
+
+    assert _extract_station_query(
+        "I'm travelling through Alpha Junction. Explain passenger facilities."
+    ) == "Alpha Junction"
+
+
+def test_station_facilities_intent_is_recognized_for_natural_language_requests():
+    from app.api.v1.endpoints.assistant import _is_station_facilities_query
+
+    assert _is_station_facilities_query(
+        "I'm travelling through Alpha Junction. Explain passenger facilities including waiting rooms and parking."
+    )
+
+
+def test_stream_and_non_stream_share_deterministic_intent_for_route_search():
+    from app.api.v1.endpoints.assistant import _is_deterministic_grounding_intent
+
+    facts = {"route_search_intent": True}
+    assert _is_deterministic_grounding_intent(facts, "Find trains from Alpha Junction to Beta Central")
