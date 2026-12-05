@@ -66,6 +66,7 @@ async def test_route_discovery_uses_resolved_station_codes_and_provider_catalogu
         "is_historical_archival": False,
         "data_freshness": "VERIFIED_SCHEDULE",
         "source": "test_catalogue",
+        "intermediate_stations": [],
     }]
     provider.discover_trains_paginated.assert_awaited_once_with(
         from_station="AAA",
