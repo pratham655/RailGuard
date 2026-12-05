@@ -238,9 +238,27 @@ async def _resolve_station_query(query: str, provider: BaseRailwayProvider):
     ranked = sorted(matches, key=lambda station: (-score(station), station.code))
     best_score = score(ranked[0])
     best = [station for station in ranked if score(station) == best_score]
-    if best_score <= 0 or len(best) != 1:
+    if best_score <= 0:
         return None, ranked[:5]
-    return best[0], ranked[:5]
+
+    # A city-only query can match several terminals. If exactly one of those
+    # candidates is a configured primary rail hub, use it as the city default.
+    # Keep genuinely multi-hub cities ambiguous rather than guessing.
+    if len(best) > 1 and needle:
+        city_matches = [
+            station for station in best
+            if _normalized_station_text(getattr(station, "city", None)) == needle
+        ]
+        primary_hubs = [
+            station for station in city_matches
+            if str(getattr(station, "code", "")).upper() in _KNOWN_STATION_HUBS
+        ]
+        if len(primary_hubs) == 1:
+            best = primary_hubs
+
+    if len(best) != 1:
+        return None, ranked[:5]
+    return best[0], best[:5]
 
 
 async def _discover_route_matches(message: str, provider: BaseRailwayProvider) -> Dict[str, Any]:
