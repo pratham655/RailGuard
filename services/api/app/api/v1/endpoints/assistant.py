@@ -71,21 +71,33 @@ async def _search_trains_by_message_terms(
     if not cleaned_words:
         return []
 
-    seen: Dict[str, Train] = {}
-    # Try full cleaned phrase first, then strong service-brand tokens (e.g. rajdhani, vande, shatabdi)
-    queries = []
-    if len(cleaned_words) >= 2:
-        queries.append(" ".join(cleaned_words))
-    queries.extend(cleaned_words)
+    phrase = " ".join(cleaned_words)
+    phrase_matches = await provider.search_trains(phrase) if len(cleaned_words) >= 2 else []
+    if phrase_matches:
+        return phrase_matches
 
-    for q in queries:
-        matches = await provider.search_trains(q)
-        for t in matches:
-            seen[t.train_number] = t
-        if seen and len(queries) > 1 and q == queries[0]:
-            break
+    # Require multiple independent word hits so "rani" cannot resolve to Ranikhet
+    # when the passenger actually asked for Kittur Rani Chennamma.
+    match_counts: Dict[str, Tuple[Train, int]] = {}
+    for word in dict.fromkeys(cleaned_words):
+        for train in await provider.search_trains(word):
+            existing = match_counts.get(train.train_number)
+            match_counts[train.train_number] = (train, (existing[1] if existing else 0) + 1)
 
-    return list(seen.values())
+    minimum_terms = 1 if len(cleaned_words) == 1 else 2
+    ranked = [(train, count) for train, count in match_counts.values() if count >= minimum_terms]
+    ranked.sort(key=lambda item: (-item[1], item[0].train_number))
+    return [train for train, _ in ranked]
+
+
+def _is_journey_intent(message: str) -> bool:
+    q = message.lower()
+    has_journey_language = any(
+        term in q for term in ["i'm travelling", "i am travelling", "traveling", "journey",
+                               "travelling", "trip", "from "]
+    )
+    has_route_context = " from " in f" {q} " and " to " in f" {q} "
+    return has_journey_language and has_route_context
 
 
 async def _gather_grounded_context(
@@ -136,8 +148,13 @@ async def _gather_grounded_context(
         word for word in re.findall(r"[A-Za-z]+", q)
         if len(word) >= 3 and word not in _SEARCH_STOPWORDS
     ]
-    has_new_train_name = bool(name_terms)
-    if train is None and not target_train_number:
+    journey_intent = _is_journey_intent(raw_msg)
+    has_new_train_name = bool(name_terms) and not journey_intent
+    if train is None and not target_train_number and journey_intent and prior_train:
+        train = prior_train
+        target_train_number = prior_train.train_number
+        context_resolved_from_history = True
+    if train is None and not target_train_number and not journey_intent:
         name_matches = await _search_trains_by_message_terms(raw_msg, provider)
         if name_matches:
             # Reuse history only when the newly named service actually includes that train.
@@ -260,6 +277,7 @@ async def _gather_grounded_context(
         "dataset_version": getattr(train, "dataset_version", None) if train else None,
         "operating_days_verified": getattr(train, "operating_days_verified", None) if train else None,
         "context_resolved_from_history": context_resolved_from_history,
+        "journey_intent": journey_intent,
         "train_number": train.train_number if train else target_train_number,
         "train_name": train.train_name if train else None,
         "train_type": train.train_type if train else None,
@@ -285,9 +303,12 @@ async def _gather_grounded_context(
         "current_delay_minutes": live_status.get("current_delay_minutes") if live_status else None,
         "current_status": live_status.get("current_status") if live_status else None,
         "next_station": (
-            f"{live_status['next_station_name']} ({live_status['next_station_code']})"
-            if live_status
-            else None
+            f"{live_status.get('next_station_name')} ({live_status.get('next_station_code')})"
+            if live_status and live_status.get("next_station_name") and live_status.get("next_station_code")
+            else (
+                live_status.get("next_station_name") or live_status.get("next_station_code")
+                if live_status else None
+            )
         ),
         "emergency_railway": "139 (RailMadad)",
         "emergency_police": "112",
@@ -404,11 +425,38 @@ def _deterministic_grounded_reply(
                 if verified_facts.get("telemetry_status") == "CACHED_VERIFIED_DATA"
                 else "live railway telemetry"
             )
+            delay = live_status.get("current_delay_minutes")
+            if delay is None:
+                delay_text = "delay information unavailable"
+            elif delay > 0:
+                delay_text = f"{delay} min late"
+            elif delay < 0:
+                delay_text = f"{abs(delay)} min early"
+            else:
+                delay_text = "on time"
+            next_stop = verified_facts.get("next_station")
+            next_stop_text = f"Next stop: {next_stop}." if next_stop else "The telemetry feed does not currently provide the next stop."
+            if verified_facts.get("journey_intent"):
+                stops = [
+                    f"{h['name']} ({h['code']})"
+                    for h in (verified_facts.get("scheduled_halts") or [])
+                    if h.get("name") and h.get("code")
+                ]
+                stops_text = ", ".join(stops) if stops else "The detailed stop list is not available in this schedule record."
+                classes = ", ".join(verified_facts.get("classes") or []) or "not listed"
+                return (
+                    f"{context_prefix}For your journey on Train {train.train_number} ({train.train_name}), "
+                    f"the verified schedule runs from {train.origin_station_code} to {train.destination_station_code} "
+                    f"({train.total_distance_km} km). Available scheduled stops include: {stops_text}. "
+                    f"Classes listed: {classes}. Track it in RailGuard Live Tracking using Train {train.train_number}; "
+                    f"check NTES or station displays as a second source for current movement and platform changes. "
+                    f"The latest {telemetry_label} reports {live_status.get('current_status', 'status unavailable')}, "
+                    f"{delay_text}. {next_stop_text}"
+                )
             return (
                 f"{context_prefix}Train {train.train_number} ({train.train_name}) reports {telemetry_label} status "
-                f"{live_status.get('current_status', 'RUNNING')} with +{live_status.get('current_delay_minutes', 0)} min delay. "
-                f"Next stop: {verified_facts.get('next_station') or 'checking route'}. "
-                f"(Static route reference is {schedule_summary}.)"
+                f"{live_status.get('current_status', 'status unavailable')}, {delay_text}. "
+                f"{next_stop_text} (Static route reference is {schedule_summary}.)"
             )
 
         return (
