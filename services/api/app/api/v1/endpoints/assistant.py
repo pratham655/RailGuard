@@ -157,7 +157,7 @@ async def _gather_grounded_context(
             for k in [
                 "delay", "late", "status", "running", "where", "next",
                 "stop", "halt", "route", "schedule", "speed", "it", "that train", "this train",
-                "coach", "berth", "seat", "platform",
+                "coach", "berth", "seat", "platform", "what about",
             ]
         )
         if contextual_follow_up:
