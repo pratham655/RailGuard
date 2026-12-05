@@ -385,12 +385,12 @@ def _deterministic_grounded_reply(
 
     if verified_facts.get("family_connect_intent"):
         return (
-            "To share your live journey with family in RailGuard: first sign in and create or open your saved journey "
-            "from My Journeys. Open that journey and choose Family Connect / Share Journey to generate its sharing link. "
-            "Send the link to your family through WhatsApp, SMS, or any messaging app. They can open the public share "
+            "To share your live journey with family in RailGuard: sign in, open Live Tracking, and select the train you are "
+            "travelling on. Tap Share to open Family Connect, choose your saved journey, and create a time-limited "
+            "sharing link. Send that link through WhatsApp, SMS, or any messaging app. Your family can open the public "
             "page to view the journey's available train and running-status details without managing your account. "
             "Only share the link with people you trust. To end access, return to the journey's Family Connect controls "
-            "and disable or revoke sharing. Live fields depend on the railway data feed and may be delayed or unavailable."
+            "and revoke the active link. Live fields depend on the railway data feed and may be delayed or unavailable."
         )
 
     if verified_facts.get("train_route_query") and not train:
