@@ -91,6 +91,42 @@ async def _search_trains_by_message_terms(
     return [train for train, _ in ranked]
 
 
+def _is_station_facilities_query(message: str) -> bool:
+    q = message.lower()
+    facility_terms = (
+        "facilit", "amenit", "waiting room", "retiring room", "food option",
+        "accessibility", "wheelchair", "parking", "enquiry", "cloak room",
+    )
+    return any(term in q for term in facility_terms)
+
+
+def _extract_station_query(message: str) -> Optional[str]:
+    """Extract a station phrase introduced naturally (at/through/via), without a station allowlist."""
+    match = re.search(
+        r"\b(?:at|through|via)\s+(.+?)(?=[?.!,;]|\s+(?:explain|describe|tell|show|list|what|which|include|including)\b|$)",
+        message,
+        re.IGNORECASE,
+    )
+    if not match:
+        return None
+    candidate = re.sub(r"^(?:the\s+)?(?:railway\s+)?station\s+", "", match.group(1), flags=re.IGNORECASE)
+    return candidate.strip() or None
+
+
+def _is_deterministic_grounding_intent(verified_facts: Dict[str, Any], message: str) -> bool:
+    return bool(
+        verified_facts.get("family_connect_intent")
+        or verified_facts.get("train_route_query")
+        or verified_facts.get("route_search_intent")
+        or verified_facts.get("station_facilities_query")
+        or (
+            verified_facts.get("train_number")
+            and verified_facts.get("station")
+            and any(term in message.lower() for term in ("status", "running", "late", "delay", "where", "next", "live", "eta"))
+        )
+    )
+
+
 def _is_route_search_query(message: str) -> bool:
     """A new origin-to-destination search is never a follow-up about the previous train."""
     q = message.lower()
@@ -378,7 +414,14 @@ async def _gather_grounded_context(
     station_sources = [raw_msg]
     if not route_search_intent and not train_match and any(term in q for term in ("there", "that station", "its facilities", "those facilities")):
         station_sources.extend(m.content for m in reversed(payload.conversation_history[-4:]) if m.role.lower() == "user")
+    station_facilities_query = _is_station_facilities_query(raw_msg)
     for src_text in station_sources:
+        if station_facilities_query:
+            station_query = _extract_station_query(src_text)
+            if station_query:
+                matched_station, _ = await _resolve_station_query(station_query, provider)
+                if matched_station:
+                    break
         words = re.findall(r"\b[A-Za-z]{2,15}\b", src_text)
         for w in words:
             if w.upper() in _KNOWN_STATION_HUBS:
@@ -431,6 +474,7 @@ async def _gather_grounded_context(
         "journey_intent": journey_intent,
         "route_search_intent": route_search_intent,
         "route_discovery": route_discovery,
+        "station_facilities_query": station_facilities_query,
         "family_connect_intent": family_connect_intent,
         "train_route_query": train_route_query,
         "train_name_query": bool(train_route_query and not target_train_number),
@@ -602,17 +646,42 @@ def _deterministic_grounded_reply(
             "Detailed attraction feeds require live Wikimedia connectivity or an optional Places API key."
         )
 
-    if not train and matched_station and any(k in q for k in ["facility", "facilities", "amenities", "wheelchair", "platform", "station"]):
+    if not train and matched_station and verified_facts.get("station_facilities_query"):
+        raw_facilities = [str(item).strip() for item in (matched_station.facilities or []) if str(item).strip()]
+        categories = {
+            "waiting rooms": ("waiting", "lounge"),
+            "retiring rooms": ("retiring", "dormitory", "cloak"),
+            "food options": ("food", "refreshment", "restaurant", "catering"),
+            "accessibility": ("wheelchair", "ramp", "tactile", "divyang", "accessible"),
+            "parking": ("parking",),
+            "enquiry services": ("enquiry", "information", "help desk"),
+        }
+        lines = []
+        for label, terms in categories.items():
+            matches = [item for item in raw_facilities if any(term in item.lower() for term in terms)]
+            status = ", ".join(matches) if matches else "Not documented in the available station record"
+            lines.append(f"{label.title()}: {status}.")
         platform_text = (
-            f"operates {matched_station.platforms_count} platform(s)"
+            f"Platforms listed: {matched_station.platforms_count}."
             if matched_station.platforms_count is not None
-            else "has unavailable platform count metadata"
+            else "Platform count: unavailable."
         )
-        if matched_station.facilities:
-            fac_text = f"Listed facilities: {', '.join(matched_station.facilities)}."
-        else:
-            fac_text = "Facility details are currently unavailable in the station directory."
-        return f"{matched_station.name} ({matched_station.code}) {platform_text}. {fac_text}"
+        facility_text = ", ".join(raw_facilities) if raw_facilities else "No facility records are available."
+        provenance = getattr(matched_station, "provenance", None)
+        source = getattr(provenance, "provider_id", None) or "station directory"
+        historical_note = (
+            " The station record is marked historical; confirm all facilities locally."
+            if getattr(matched_station, "is_historical_archival", False)
+            else ""
+        )
+        return (
+            f"Station facilities for {matched_station.name} ({matched_station.code}), {matched_station.city or 'location not listed'}: "
+            f"{platform_text}\n" + "\n".join(lines)
+            + f"\nOther listed facility records: {facility_text}. Source: {source}."
+            + historical_note
+            + " 'Not documented' means the current record does not verify the facility; it does not confirm that the facility is absent. "
+            "Check station enquiry/RailMadad 139 for current operational details."
+        )
 
     if train and verified_facts.get("train_route_query"):
         requested_station = verified_facts.get("route_station_query")
@@ -773,10 +842,7 @@ async def chat_with_assistant(
         tools_called,
     ) = await _gather_grounded_context(payload, current_user, x_passenger_id, repo, provider, dest_provider)
 
-    deterministic_intent = bool(
-        verified_facts.get("family_connect_intent") or verified_facts.get("train_route_query") or verified_facts.get("route_search_intent")
-        or (verified_facts.get("train_number") and verified_facts.get("station") and any(term in payload.message.lower() for term in ("status", "running", "late", "delay", "where", "next", "live", "eta")))
-    )
+    deterministic_intent = _is_deterministic_grounding_intent(verified_facts, payload.message)
     llm_reply, model_used, err_reason = (None, chat_provider.active_model, "deterministic_feature_response") if deterministic_intent else await chat_provider.complete_chat(
         user_message=payload.message,
         history=payload.conversation_history,
@@ -854,10 +920,7 @@ async def stream_chat_with_assistant(
     ) = await _gather_grounded_context(payload, current_user, x_passenger_id, repo, provider, dest_provider)
 
     async def event_stream():
-        deterministic_intent = bool(
-            verified_facts.get("family_connect_intent") or verified_facts.get("train_route_query")
-            or (verified_facts.get("train_number") and verified_facts.get("station") and any(term in payload.message.lower() for term in ("status", "running", "late", "delay", "where", "next", "live", "eta")))
-        )
+        deterministic_intent = _is_deterministic_grounding_intent(verified_facts, payload.message)
         using_llm = chat_provider.is_configured and not deterministic_intent
         meta_event = {
             "type": "meta",
