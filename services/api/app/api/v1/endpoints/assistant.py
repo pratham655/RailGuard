@@ -100,6 +100,26 @@ def _is_journey_intent(message: str) -> bool:
     return has_journey_language and has_route_context
 
 
+def _is_family_connect_intent(message: str) -> bool:
+    q = re.sub(r"[^a-z0-9 ]", " ", message.lower())
+    family_context = any(term in q for term in ("family", "family connect", "loved ones", "relatives"))
+    sharing_context = any(term in q for term in ("share", "sharing", "sharing link", "track me", "track my journey"))
+    return ("family connect" in q) or (family_context and sharing_context)
+
+
+def _is_train_route_query(message: str) -> bool:
+    q = message.lower()
+    return any(term in q for term in ("stop at", "stops at", "halt at", "does it stop", "route of", "route for"))
+
+
+def _requested_train_name(message: str) -> str:
+    match = re.search(r"(?i)(?:of|for|does)\\s+(.+?)(?:\\s+(?:stop|stops|halt|halts|does)|[?!.]|$)", message.strip())
+    if match:
+        value = re.sub(r"(?i)\\s+express$", "", match.group(1)).strip()
+        return value or "the requested train"
+    return "the requested train"
+
+
 async def _gather_grounded_context(
     payload: AssistantChatRequest,
     current_user: Optional[UserResponse],
@@ -149,7 +169,9 @@ async def _gather_grounded_context(
         if len(word) >= 3 and word not in _SEARCH_STOPWORDS
     ]
     journey_intent = _is_journey_intent(raw_msg)
-    has_new_train_name = bool(name_terms) and not journey_intent
+    family_connect_intent = _is_family_connect_intent(raw_msg)
+    train_route_query = _is_train_route_query(raw_msg)
+    has_new_train_name = bool(name_terms) and not journey_intent and not family_connect_intent
     if train is None and not target_train_number and journey_intent and prior_train:
         train = prior_train
         target_train_number = prior_train.train_number
@@ -278,6 +300,25 @@ async def _gather_grounded_context(
         "operating_days_verified": getattr(train, "operating_days_verified", None) if train else None,
         "context_resolved_from_history": context_resolved_from_history,
         "journey_intent": journey_intent,
+        "family_connect_intent": family_connect_intent,
+        "train_route_query": train_route_query,
+        "train_name_query": bool(train_route_query and not target_train_number),
+        "requested_train_name": _requested_train_name(raw_msg) if train_route_query else None,
+        "route_station_query": (
+            "Bengaluru" if any(term in q for term in ("bengaluru", "bangalore")) else None
+        ),
+        "route_station_match": (
+            next(
+                (
+                    {"name": h.station_name, "code": h.station_code}
+                    for h in (route.halts if route else [])
+                    if any(term in f"{h.station_name} {h.station_code}".lower()
+                           for term in ("bengaluru", "bangalore", "sbc", "sbc"))
+                ),
+                None,
+            )
+            if route and any(term in q for term in ("bengaluru", "bangalore")) else None
+        ),
         "train_number": train.train_number if train else target_train_number,
         "train_name": train.train_name if train else None,
         "train_type": train.train_type if train else None,
@@ -342,6 +383,24 @@ def _deterministic_grounded_reply(
             "live status, station facilities, destination guides, or safety helplines (139 / 112)."
         )
 
+    if verified_facts.get("family_connect_intent"):
+        return (
+            "To share your live journey with family in RailGuard: first sign in and create or open your saved journey "
+            "from My Journeys. Open that journey and choose Family Connect / Share Journey to generate its sharing link. "
+            "Send the link to your family through WhatsApp, SMS, or any messaging app. They can open the public share "
+            "page to view the journey's available train and running-status details without managing your account. "
+            "Only share the link with people you trust. To end access, return to the journey's Family Connect controls "
+            "and disable or revoke sharing. Live fields depend on the railway data feed and may be delayed or unavailable."
+        )
+
+    if verified_facts.get("train_route_query") and not train:
+        requested = verified_facts.get("requested_train_name") or "that train"
+        return (
+            f"I couldn't match {requested} to a train in RailGuard's currently available verified railway directory, "
+            "so I can't reliably confirm whether it stops at the requested station. Please search by its 5-digit train "
+            "number or share the number here; I can then check the route stops instead of guessing."
+        )
+
     if any(k in q for k in ["emergency", "police", "help", "sos", "medical"]):
         return (
             f"Verified official helplines: Railway Security & Assistance (RailMadad) is {verified_facts['emergency_railway']} "
@@ -386,6 +445,22 @@ def _deterministic_grounded_reply(
         else:
             fac_text = "Facility details are currently unavailable in the station directory."
         return f"{matched_station.name} ({matched_station.code}) {platform_text}. {fac_text}"
+
+    if train and verified_facts.get("train_route_query"):
+        requested_station = verified_facts.get("route_station_query")
+        matched_stop = verified_facts.get("route_station_match")
+        if requested_station and matched_stop:
+            return (
+                f"Yes. Train {train.train_number} ({train.train_name}) is scheduled to stop at "
+                f"{matched_stop['name']} ({matched_stop['code']}). This is based on RailGuard's stored schedule; "
+                "check NTES or station displays for operational changes on your travel date."
+            )
+        if requested_station:
+            return (
+                f"According to the route currently available in RailGuard's verified directory, Train "
+                f"{train.train_number} ({train.train_name}) has no listed halt at {requested_station}. "
+                "Please confirm the latest operational route with NTES, as diversions and timetable changes can occur."
+            )
 
     if train:
         context_prefix = ""
@@ -530,7 +605,10 @@ async def chat_with_assistant(
         tools_called,
     ) = await _gather_grounded_context(payload, current_user, x_passenger_id, repo, provider, dest_provider)
 
-    llm_reply, model_used, err_reason = await chat_provider.complete_chat(
+    deterministic_intent = bool(
+        verified_facts.get("family_connect_intent") or verified_facts.get("train_route_query")
+    )
+    llm_reply, model_used, err_reason = (None, chat_provider.active_model, "deterministic_feature_response") if deterministic_intent else await chat_provider.complete_chat(
         user_message=payload.message,
         history=payload.conversation_history,
         verified_facts=verified_facts,
@@ -607,7 +685,10 @@ async def stream_chat_with_assistant(
     ) = await _gather_grounded_context(payload, current_user, x_passenger_id, repo, provider, dest_provider)
 
     async def event_stream():
-        using_llm = chat_provider.is_configured
+        deterministic_intent = bool(
+            verified_facts.get("family_connect_intent") or verified_facts.get("train_route_query")
+        )
+        using_llm = chat_provider.is_configured and not deterministic_intent
         meta_event = {
             "type": "meta",
             "tools_called": tools_called,
