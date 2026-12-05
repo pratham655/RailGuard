@@ -112,3 +112,13 @@ def test_stream_and_non_stream_share_deterministic_intent_for_route_search():
 
     facts = {"route_search_intent": True}
     assert _is_deterministic_grounding_intent(facts, "Find trains from Alpha Junction to Beta Central")
+
+
+def test_station_facilities_are_deterministic_even_when_station_is_not_resolved():
+    from app.api.v1.endpoints.assistant import _is_deterministic_grounding_intent
+
+    facts = {"station_facilities_query": True}
+    assert _is_deterministic_grounding_intent(
+        facts,
+        "I'm travelling through Alpha Junction. Explain passenger facilities."
+    )
