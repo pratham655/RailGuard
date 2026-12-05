@@ -129,22 +129,10 @@ async def _gather_grounded_context(
     if train is None and not target_train_number:
         name_matches = await _search_trains_by_message_terms(raw_msg, provider)
         if name_matches:
-            # Prefer prior train from conversation history if it matches the named service
-            if prior_train and any(m.train_number == prior_train.train_number for m in name_matches):
-                train = prior_train
-                target_train_number = prior_train.train_number
-                context_resolved_from_history = True
-                ambiguous_trains = [
-                    {
-                        "train_number": m.train_number,
-                        "train_name": m.train_name,
-                        "origin": m.origin_station_code,
-                        "destination": m.destination_station_code,
-                    }
-                    for m in name_matches
-                    if m.train_number != prior_train.train_number
-                ][:4]
-            elif len(name_matches) == 1:
+            # A train named in the current message always takes precedence over history.
+            # If the current name is ambiguous, ask for clarification instead of silently
+            # substituting a previously discussed train.
+            if len(name_matches) == 1:
                 train = name_matches[0]
                 target_train_number = train.train_number
             else:
