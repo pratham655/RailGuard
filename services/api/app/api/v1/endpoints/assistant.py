@@ -623,7 +623,7 @@ async def chat_with_assistant(
 
     deterministic_intent = bool(
         verified_facts.get("family_connect_intent") or verified_facts.get("train_route_query")
-        or verified_facts.get("train_number") and any(term in payload.message.lower() for term in ("status", "running", "late", "delay", "where", "next", "live", "eta"))
+        or (verified_facts.get("train_number") and verified_facts.get("station") and any(term in payload.message.lower() for term in ("status", "running", "late", "delay", "where", "next", "live", "eta")))
     )
     llm_reply, model_used, err_reason = (None, chat_provider.active_model, "deterministic_feature_response") if deterministic_intent else await chat_provider.complete_chat(
         user_message=payload.message,
@@ -704,7 +704,7 @@ async def stream_chat_with_assistant(
     async def event_stream():
         deterministic_intent = bool(
             verified_facts.get("family_connect_intent") or verified_facts.get("train_route_query")
-            or verified_facts.get("train_number") and any(term in payload.message.lower() for term in ("status", "running", "late", "delay", "where", "next", "live", "eta"))
+            or (verified_facts.get("train_number") and verified_facts.get("station") and any(term in payload.message.lower() for term in ("status", "running", "late", "delay", "where", "next", "live", "eta")))
         )
         using_llm = chat_provider.is_configured and not deterministic_intent
         meta_event = {
